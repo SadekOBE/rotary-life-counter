@@ -1,6 +1,6 @@
 {
-  "version": 32,
-  "label": "v32",
-  "notes": "Initial Rotary Life Counter Wi-Fi OTA release",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v32/rotary-life-counter.bin"
+  "version": 33,
+  "label": "v33",
+  "notes": "First Wi-Fi OTA test update!",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v33/rotary-life-counter.bin"
 }
