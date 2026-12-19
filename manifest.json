@@ -1,6 +1,6 @@
 {
-  "version": 39,
-  "label": "v39",
+  "version": 41,
+  "label": "v41",
   "notes": "First Wi-Fi OTA test update!",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v39/rotary-life-counter.bin"
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v41/rotary-life-counter.bin"
 }
