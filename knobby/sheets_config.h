@@ -11,6 +11,6 @@
  *   4. Copy the Web App URL (https://script.google.com/macros/s/.../exec)
  *      and paste it between the quotes below, then compile & upload.
  */
-#define KNOBBY_SHEETS_URL ""
+#define KNOBBY_SHEETS_URL "https://script.google.com/macros/s/AKfycbythUppzev6utnCnhMXjQCc8CK1fJ8aWToNN16F6SmUMkKpC50ea-3bYLZilgsSXJzx/exec"
 
 #endif /* KNOBBY_SHEETS_CONFIG_H */
