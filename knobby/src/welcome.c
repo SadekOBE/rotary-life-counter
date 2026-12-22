@@ -6,6 +6,7 @@
 #include "welcome.h"
 #include "ff6_theme.h"
 #include "game.h"
+#include "hw.h"
 #include "net_sync.h"
 #include "profiles.h"
 #include "storage.h"
@@ -45,6 +46,8 @@ static lv_obj_t *welcome_ota_pill_game = NULL;
 static lv_obj_t *welcome_ota_lbl_game  = NULL;
 static lv_obj_t *welcome_ota_pill_mode = NULL;
 static lv_obj_t *welcome_ota_lbl_mode  = NULL;
+static lv_obj_t *welcome_batt_pill     = NULL;
+static lv_obj_t *welcome_batt_lbl      = NULL;
 static lv_timer_t *welcome_ota_timer   = NULL;
 
 /* ---------- Helpers ---------- */
@@ -116,6 +119,73 @@ static void refresh_welcome_ota_pills(void)
     }
 }
 
+static void refresh_welcome_battery(void)
+{
+    if (welcome_batt_pill == NULL || welcome_batt_lbl == NULL) return;
+
+    int pct = read_battery_percent();
+    bool chg = battery_is_charging();
+    bool full = battery_is_full();
+    char buf[24];
+    uint32_t accent;
+    uint32_t border_hex;
+
+    if (chg) {
+        if (full) {
+            accent = 0x30D158;
+            border_hex = 0x30D158;
+            snprintf(buf, sizeof(buf), LV_SYMBOL_CHARGE " 100%%");
+        } else if (pct >= 0) {
+            accent = FF6_CYAN;
+            border_hex = FF6_CYAN;
+            snprintf(buf, sizeof(buf), LV_SYMBOL_CHARGE " %d%%", pct);
+        } else {
+            accent = FF6_CYAN;
+            border_hex = FF6_CYAN;
+            snprintf(buf, sizeof(buf), LV_SYMBOL_CHARGE " Charging");
+        }
+    } else if (pct < 0) {
+        accent = 0x98989F;
+        border_hex = FF6_BORDER_MUTED;
+        snprintf(buf, sizeof(buf), LV_SYMBOL_BATTERY_EMPTY " --%%");
+    } else {
+        const char *sym;
+        if (pct >= 85) {
+            sym = LV_SYMBOL_BATTERY_FULL;
+        } else if (pct >= 60) {
+            sym = LV_SYMBOL_BATTERY_3;
+        } else if (pct >= 35) {
+            sym = LV_SYMBOL_BATTERY_2;
+        } else if (pct > LOW_BATTERY_INDICATOR_PCT) {
+            sym = LV_SYMBOL_BATTERY_1;
+        } else {
+            sym = LV_SYMBOL_BATTERY_EMPTY;
+        }
+
+        if (pct <= LOW_BATTERY_INDICATOR_PCT) {
+            accent = 0xFF453A;
+        } else if (pct < 30) {
+            accent = 0xFF9F0A;
+        } else {
+            accent = 0x30D158;
+        }
+        border_hex = accent;
+        snprintf(buf, sizeof(buf), "%s %d%%", sym, pct);
+    }
+
+    lv_label_set_text(welcome_batt_lbl, buf);
+    lv_obj_set_style_text_color(welcome_batt_lbl, lv_color_hex(accent), 0);
+    lv_obj_set_style_border_color(welcome_batt_pill, lv_color_hex(border_hex), 0);
+}
+
+static void cb_open_battery_from_welcome(lv_event_t *e)
+{
+    (void)e;
+    knobby_haptics_play(HAPTIC_TICK);
+    if (welcome_ota_timer != NULL) lv_timer_pause(welcome_ota_timer);
+    open_battery_screen();
+}
+
 static void welcome_ota_timer_cb(lv_timer_t *t)
 {
     (void)t;
@@ -125,6 +195,9 @@ static void welcome_ota_timer_cb(lv_timer_t *t)
         return;
     }
     refresh_welcome_ota_pills();
+    if (act == screen_welcome_game) {
+        refresh_welcome_battery();
+    }
 }
 
 static lv_obj_t *make_ota_badge_pill(lv_obj_t *parent, lv_align_t align, lv_coord_t y_ofs,
@@ -428,6 +501,27 @@ void build_welcome_screens(void)
     lv_obj_set_style_text_color(hdr, lv_color_hex(FF6_CYAN), 0);
     lv_obj_align(hdr, LV_ALIGN_TOP_MID, 0, 40);
 
+    /* Battery life pill (below header, above MTG card; tap opens full Battery screen) */
+    welcome_batt_pill = lv_btn_create(screen_welcome_game);
+    lv_obj_remove_style_all(welcome_batt_pill);
+    lv_obj_set_size(welcome_batt_pill, 92, 22);
+    lv_obj_align(welcome_batt_pill, LV_ALIGN_TOP_MID, 0, 64);
+    lv_obj_set_ext_click_area(welcome_batt_pill, 6);
+    lv_obj_set_style_radius(welcome_batt_pill, 11, 0);
+    lv_obj_set_style_bg_color(welcome_batt_pill, lv_color_hex(FF6_WIN_TOP), 0);
+    lv_obj_set_style_bg_grad_color(welcome_batt_pill, lv_color_hex(FF6_WIN_BOT), 0);
+    lv_obj_set_style_bg_grad_dir(welcome_batt_pill, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_opa(welcome_batt_pill, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(welcome_batt_pill, 1, 0);
+    lv_obj_set_style_border_color(welcome_batt_pill, lv_color_hex(FF6_BORDER_MUTED), 0);
+    lv_obj_add_event_cb(welcome_batt_pill, cb_open_battery_from_welcome, LV_EVENT_CLICKED, NULL);
+
+    welcome_batt_lbl = lv_label_create(welcome_batt_pill);
+    lv_label_set_text(welcome_batt_lbl, LV_SYMBOL_BATTERY_EMPTY " --%");
+    lv_obj_set_style_text_font(welcome_batt_lbl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(welcome_batt_lbl, lv_color_hex(0x98989F), 0);
+    lv_obj_center(welcome_batt_lbl);
+
     /* MTG Card Back Icon Button (118 x 166) */
     lv_obj_t *mtg_card = lv_btn_create(screen_welcome_game);
     lv_obj_remove_style_all(mtg_card);
@@ -644,6 +738,7 @@ void open_welcome_game_screen(void)
 {
     knobby_leds_off();
     refresh_welcome_ota_pills();
+    refresh_welcome_battery();
     if (welcome_ota_timer != NULL) lv_timer_resume(welcome_ota_timer);
     if (screen_welcome_game != NULL) {
         lv_scr_load(screen_welcome_game);

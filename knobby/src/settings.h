@@ -7,6 +7,7 @@
 extern lv_obj_t *screen_quad_menu;
 extern lv_obj_t *screen_tools_menu;
 extern lv_obj_t *screen_settings;
+extern lv_obj_t *screen_volume;
 extern lv_obj_t *screen_battery;
 extern lv_obj_t *screen_sleep_charge;
 extern lv_obj_t *screen_rotate;
@@ -38,12 +39,14 @@ void build_quad_screen(lv_obj_t **screen, quad_item_t items[4]);
 lv_obj_t *make_top_back_btn(lv_obj_t *parent);
 void build_quad_menus(void);
 void build_settings_screen(void);
+void build_volume_screen(void);
 void build_battery_screen(void);
 void build_rotate_screen(void);
 void build_table_sync_screen(void);
 void build_ota_screen(void);
 
 void refresh_settings_ui(void);
+void refresh_volume_ui(void);
 void refresh_settings_pages_ui(void);
 void refresh_battery_ui(void);
 void refresh_rotate_ui(void);
@@ -55,6 +58,7 @@ int settings_item_page(const char *id);
 
 void open_quad_menu(void);
 void open_settings_screen(void);
+void open_volume_screen(void);
 void open_settings_from_welcome(void);
 void open_battery_screen(void);
 void open_sleep_charge_screen(void);

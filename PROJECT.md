@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v46** (`KNOBBY_FW_VERSION_NUM 46`, `KNOBBY_FW_VERSION "v46"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v47** (`KNOBBY_FW_VERSION_NUM 47`, `KNOBBY_FW_VERSION "v47"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -58,7 +58,7 @@ A **single auto-detecting ESP32-S3 binary** runs on both supported hardware revi
 | `knobby/src/game.c/.h` | Core match state, life/commander damage, turn tracking, first-player roulette, elimination order, turn-order calculation, ESP-NOW state apply/commit. |
 | `knobby/src/profiles.c/.h` | Player profiles, saved commanders, borrowed-deck handling, match history (`db`), Overall Stats UI, Google Sheets response parser (`knobby_on_sheets_sync_done`), pre-cache trigger. |
 | `knobby/src/ui_mp.c/.h`, `ui_1p.c`, `ui_player_menu.c` | Multiplayer/1P LVGL UI, seat cards, commander art rendering, win celebration. |
-| `knobby/src/welcome.c/.h`, `game_mode.c`, `settings.c` | Landing/host/join flow, player count & timer setup (`host_setup_pending`), Wi-Fi/OTA/settings screens. |
+| `knobby/src/welcome.c/.h`, `game_mode.c`, `settings.c` | Landing/game-select (with live battery pill)/host/join flow, player count & timer setup (`host_setup_pending`), Wi-Fi/OTA/battery/settings screens. |
 | `knobby/src/storage.c/.h`, `types.h` | NVS settings persistence and SPIFFS binary DB save/load. |
 | `knobby/lv_conf.h`, `src/fonts/` | LVGL 8.3.11 config and enabled fonts. |
 
@@ -127,7 +127,7 @@ A **single auto-detecting ESP32-S3 binary** runs on both supported hardware revi
 
 ### Standard PowerShell Build & Export Script
 ```powershell
-$ver       = "v46"
+$ver       = "v47"
 $zipPath   = "$env:USERPROFILE\Downloads\rotary_life_counter_${ver}.zip"
 $destRoot  = "$env:USERPROFILE\Documents\Arduino\rotary_life_counter"
 $sketchDir = "$destRoot\knobby-mtg-life-counter-main\knobby"
@@ -156,17 +156,27 @@ Copy-Item "$buildDir\knobby.ino.bin" $outBin -Force
 Write-Host "$ver exported to $outBin"
 ```
 
-### Release Checklist
-1. Bump **both** `KNOBBY_FW_VERSION_NUM` and `KNOBBY_FW_VERSION` together in `knobby/knobby_ota.h`.
-2. Compile and export `rotary-life-counter.bin` to Google Drive.
-3. Upload `rotary-life-counter.bin` to GitHub Release `v<N>` on `SadekOBE/rotary-life-counter`.
-4. Update `manifest.json` on `main` (`version`, `label`, `notes`, `bin_url` pointing to `releases/download/v<N>/rotary-life-counter.bin`).
-5. If `google_sheets_sync.gs` changed: paste into **Extensions → Apps Script** → Save → **Deploy → Manage deployments → Edit → New version → Deploy** (preserves `/exec` URL).
+### Post-Change Build & Release Checklist
+Whenever firmware changes are finished:
+1. Bump **both** `KNOBBY_FW_VERSION_NUM` and `KNOBBY_FW_VERSION` together in `knobby/knobby_ota.h` to the new release version (`v<N>`).
+2. Compile the project with `arduino-cli` using the custom-partition FQBN:
+   ```bash
+   arduino-cli compile --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=qio,PartitionScheme=custom" --output-dir <build_dir> knobby
+   ```
+3. Export the compiled `knobby.ino.bin` as **`rotary-life-counter.bin`** (in the repo root / export folder, and on Windows to `C:\Users\sadek\My Drive\Rotary Life Counter\rotary-life-counter.bin`; note `*.bin` is gitignored so binaries are attached to GitHub Releases rather than committed to git).
+4. Update `manifest.json` to reflect the new release version (`version`, `label`, `notes`, and `bin_url` pointing to `https://github.com/SadekOBE/rotary-life-counter/releases/download/v<N>/rotary-life-counter.bin`).
+5. Upload `rotary-life-counter.bin` to GitHub Release `v<N>` on `SadekOBE/rotary-life-counter`.
+6. If `google_sheets_sync.gs` changed: paste into **Extensions → Apps Script** → Save → **Deploy → Manage deployments → Edit → New version → Deploy** (preserves `/exec` URL).
 
 ---
 
 ## 6. Recent Changelog
 
+- **v47**:
+  - Added a live battery status pill to the Game Select screen (`screen_welcome_game` in `knobby/src/welcome.c`), positioned cleanly below `"SELECT GAME"` and above the MTG card (`y = 64..86`, `lv_font_montserrat_12`, no overlap with the top OTA/low-battery badges). Displays battery icon + percentage (or charging/full status) with semantic colors, piggybacks on `welcome_ota_timer_cb` (zero extra timers/ADC reads beyond the 60 s throttle), and opens `screen_battery` on tap.
+  - Added `battery_return_screen` tracking in `knobby/src/settings.c` so Back from `screen_battery` (as well as Settings/OTA) returns cleanly to `screen_welcome_game` via `open_welcome_game_screen()` with timers and battery refreshed.
+  - Added speaker volume control with a **20% default** (`DEFAULT_VOLUME_PERCENT = 20` in `knobby/src/types.h`), NVS persistence under key `"volume"` (`knobby/src/storage.c/.h`), real-time integer PCM scaling + 0% mute skip in `knobby/knobby_audio.cpp/.h` (`knobby_audio_set_volume` / `knobby_audio_get_volume`, safe no-op on K518), and boot-time load/apply in `knobby/src/hw.c/.h` (`volume_percent`, `volume_apply`, `change_volume`).
+  - Added a rotary **Volume** control dial screen (`screen_volume` in `knobby/src/settings.c/.h`, wired in `knobby/knob.c`) with circular progress arc, `±5%` knob steps with live `SFX_MENU_NAV` preview, quick Mute/Unmute toggle button, live percentage/muted tile in Settings, and automatic NVS save on exit.
 - **v46**:
   - Replaced the placeholder sine ping in `knobby_audio.cpp` with embedded 22.05 kHz 16-bit mono PCM WAV assets (`knobby/knobby_sfx_data.h`, ~300 KB Flash, upsampled 2× to 44.1 kHz stereo on PCM5100A) with priority-aware, pop-free preemption (`SFX_PLAYER_DEATH` > gameplay SFX > `SFX_MENU_NAV`, 45 ms menu debounce, `GPIO46` mute-latch preserved).
   - Wired all 5 SFX across both single-device and ESP-NOW matches: `15Bolt3` on damage (`apply_life_delta`, `apply_combat_damage`, `damage_apply`, and remote `net_sync_apply_state`), `5ASaveTing` on turn pass (`advance_game_turn` and remote `net_sync_apply_state`), `1BItemMenuItng` on menu dial navigation (`knob.c`) and menu item presses (`scr_st77916.h` `feedback_cb` → `knob_on_touch_click()`, plus `open_quad_menu()` / `open_player_menu()`), `02WhiteMagic` on life gain during the player's active turn, and `CDKefkaLaugh` on player death (`check_player_elimination`, `manual_eliminate_player`, 1P lethal life drop, and remote `net_sync_apply_state`).
@@ -200,4 +210,8 @@ Before shipping any firmware or script change, verify:
 3. No ESP-NOW packet struct exceeds `250` bytes.
 4. `sizeof(db)` / SPIFFS binary layout in `profiles.c` is not broken without an explicit migration path.
 5. `google_sheets_sync.gs` has balanced braces/parentheses and preserves the existing `/exec` deployment contract.
-6. Update **Section 1** and **Section 6** of this `PROJECT.md` after every release.
+6. When firmware changes are finished:
+   - Compile the project with `arduino-cli` using the custom-partition FQBN.
+   - Export the compiled binary (`knobby.ino.bin`) under the name `rotary-life-counter.bin`.
+   - Update `manifest.json` (`version`, `label`, `notes`, `bin_url`) to reflect the new release version.
+7. Update **Section 1** and **Section 6** of this `PROJECT.md` after every release.

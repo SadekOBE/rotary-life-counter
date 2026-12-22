@@ -55,7 +55,9 @@ extern void back_to_main(void);
 lv_obj_t *screen_quad_menu = NULL;
 lv_obj_t *screen_tools_menu = NULL;
 lv_obj_t *screen_settings = NULL;
+lv_obj_t *screen_volume = NULL;
 static lv_obj_t *settings_return_screen = NULL;
+static lv_obj_t *battery_return_screen = NULL;
 static lv_timer_t *cache_art_poll_timer = NULL;
 lv_obj_t *screen_battery = NULL;
 lv_obj_t *screen_sleep_charge = NULL;
@@ -69,6 +71,13 @@ lv_obj_t *screen_rotate = NULL;
 static lv_obj_t *arc_brightness = NULL;
 static lv_obj_t *label_settings_value = NULL;
 static lv_obj_t *label_settings_hint = NULL;
+static lv_obj_t *arc_volume = NULL;
+static lv_obj_t *label_volume_title = NULL;
+static lv_obj_t *label_volume_value = NULL;
+static lv_obj_t *label_volume_hint = NULL;
+static lv_obj_t *btn_volume_mute = NULL;
+static lv_obj_t *lbl_volume_mute = NULL;
+static int volume_last_nonzero = DEFAULT_VOLUME_PERCENT;
 static lv_obj_t *arc_battery = NULL;
 static lv_obj_t *label_settings_battery = NULL;
 static lv_obj_t *label_settings_battery_status = NULL;
@@ -222,6 +231,61 @@ void refresh_settings_ui(void)
     snprintf(buf, sizeof(buf), "Brightness: %d%%", brightness_percent);
     lv_label_set_text(label_settings_value, buf);
     refresh_brightness_ring();
+}
+
+static void refresh_volume_ring(void)
+{
+    uint32_t accent = (volume_percent <= 0) ? 0x636366 : FF6_CYAN;
+    if (arc_volume == NULL) return;
+
+    lv_arc_set_value(arc_volume, volume_percent);
+    lv_obj_set_style_arc_color(arc_volume, lv_color_hex(0x202020), LV_PART_MAIN);
+    lv_obj_set_style_arc_width(arc_volume, 18, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(arc_volume, lv_color_hex(accent), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(arc_volume, 18, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(arc_volume, true, LV_PART_INDICATOR);
+}
+
+void refresh_volume_ui(void)
+{
+    char buf[32];
+    bool muted = (volume_percent <= 0);
+    const char *sym = muted ? LV_SYMBOL_MUTE
+                            : (volume_percent >= 60 ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_VOLUME_MID);
+
+    if (volume_percent > 0) {
+        volume_last_nonzero = volume_percent;
+    }
+
+    if (label_volume_title != NULL) {
+        snprintf(buf, sizeof(buf), "%s Volume", sym);
+        lv_label_set_text(label_volume_title, buf);
+        lv_obj_set_style_text_color(label_volume_title,
+                                    lv_color_hex(muted ? 0x98989F : FF6_CYAN), 0);
+    }
+    if (label_volume_value != NULL) {
+        snprintf(buf, sizeof(buf), "%d%%", volume_percent);
+        lv_label_set_text(label_volume_value, buf);
+        lv_obj_set_style_text_color(label_volume_value,
+                                    muted ? lv_color_hex(0x636366) : lv_color_white(), 0);
+    }
+    if (label_volume_hint != NULL) {
+        lv_label_set_text(label_volume_hint, muted ? "Muted (turn knob)" : "Turn knob for volume");
+    }
+    if (btn_volume_mute != NULL && lbl_volume_mute != NULL) {
+        if (muted) {
+            lv_label_set_text(lbl_volume_mute, LV_SYMBOL_VOLUME_MAX " Unmute");
+            lv_obj_set_style_text_color(lbl_volume_mute, lv_color_hex(FF6_CYAN), 0);
+            lv_obj_set_style_bg_color(btn_volume_mute, lv_color_hex(0x0D2B4C), 0);
+            lv_obj_set_style_border_color(btn_volume_mute, lv_color_hex(FF6_CYAN), 0);
+        } else {
+            lv_label_set_text(lbl_volume_mute, LV_SYMBOL_MUTE " Mute");
+            lv_obj_set_style_text_color(lbl_volume_mute, lv_color_hex(0xFF9F0A), 0);
+            lv_obj_set_style_bg_color(btn_volume_mute, lv_color_hex(0x3D260A), 0);
+            lv_obj_set_style_border_color(btn_volume_mute, lv_color_hex(0xFF9F0A), 0);
+        }
+    }
+    refresh_volume_ring();
 }
 
 static uint32_t battery_accent_hex(int pct)
@@ -387,6 +451,26 @@ void open_settings_screen(void)
     load_screen_if_needed(screen_settings);
 }
 
+void open_volume_screen(void)
+{
+    refresh_volume_ui();
+    load_screen_if_needed(screen_volume);
+}
+
+static void event_toggle_volume_mute(lv_event_t *e)
+{
+    (void)e;
+    if (volume_percent > 0) {
+        volume_last_nonzero = volume_percent;
+        change_volume(-volume_percent);
+    } else {
+        int restore = (volume_last_nonzero > 0) ? volume_last_nonzero : DEFAULT_VOLUME_PERCENT;
+        change_volume(restore);
+        knobby_audio_play(SFX_MENU_NAV);
+    }
+    refresh_volume_ui();
+}
+
 // ---------- events ----------
 // ---------- toggle colors ----------
 static const uint32_t TOGGLE_ON  = 0x1B5E20;  /* dark green */
@@ -488,6 +572,10 @@ static uint32_t toggle_color(int val)
 
 void open_battery_screen(void)
 {
+    lv_obj_t *cur = lv_scr_act();
+    if (cur != NULL && cur != screen_battery && cur != screen_sleep_charge) {
+        battery_return_screen = cur;
+    }
     update_battery_measurement(true);
     refresh_battery_ui();
     if (battery_screen_timer != NULL) {
@@ -751,6 +839,7 @@ static const setting_item_t settings_items[] = {
     { .id = "home",           .fixed_label = LV_SYMBOL_HOME "\nHome", .navigate = open_match_setup_screen, .nav_screen = &screen_match_setup },
     { .id = "welcome-mode",   .fixed_label = LV_SYMBOL_WIFI "\nMode /\nNew Game", .navigate = open_welcome_mode_from_menu, .nav_screen = &screen_welcome_mode },
     { .id = "brightness",     .fixed_label = "Brightness", .navigate = open_settings_screen, .nav_screen = &screen_settings },
+    { .id = "volume",         .fixed_label = "Volume",     .navigate = open_volume_screen,   .nav_screen = &screen_volume },
     { .id = "wifi-setup",     .fixed_label = "Wi-Fi /\nHotspot", .navigate = open_wifi_setup_screen, .nav_screen = &screen_wifi_setup },
     { .id = "wifi-ota",       .fixed_label = "Wi-Fi\nUpdate", .navigate = open_ota_screen, .nav_screen = &screen_ota_update },
     { .id = "cache-art",      .fixed_label = LV_SYMBOL_DOWNLOAD "\nCache\nAll Art", .navigate = trigger_cache_all_art_from_settings },
@@ -785,6 +874,17 @@ void refresh_settings_pages_ui(void)
         const setting_item_t *it = &settings_items[i];
         int v;
         if (setting_btns[i] == NULL) continue;
+        if (strcmp(it->id, "volume") == 0) {
+            if (volume_percent <= 0) {
+                snprintf(bbuf, sizeof(bbuf), LV_SYMBOL_MUTE "\nVolume\nMuted");
+                set_btn_color(setting_btns[i], 0x4A1010);
+            } else {
+                snprintf(bbuf, sizeof(bbuf), LV_SYMBOL_VOLUME_MAX "\nVolume\n%d%%", volume_percent);
+                set_btn_color(setting_btns[i], 0x0D2B4C);
+            }
+            lv_label_set_text(setting_lbls[i], bbuf);
+            continue;
+        }
         if (strcmp(it->id, "battery") == 0) {
             if (pct >= 0) {
                 snprintf(bbuf, sizeof(bbuf), "Battery\n%d%%", pct);
@@ -932,15 +1032,44 @@ bool settings_handle_back(lv_obj_t *screen)
         knobby_ota_stop();
         if (ota_poll_timer != NULL) lv_timer_pause(ota_poll_timer);
         if (ota_return_screen != NULL && ota_return_screen != screen_ota_update) {
-            lv_scr_load(ota_return_screen);
+            lv_obj_t *ret = ota_return_screen;
+            ota_return_screen = NULL;
+            if (ret == screen_welcome_game) {
+                open_welcome_game_screen();
+            } else if (ret == screen_welcome_mode) {
+                open_welcome_mode_screen();
+            } else {
+                lv_scr_load(ret);
+            }
         } else {
             lv_scr_load(settings_pages[settings_item_page("wifi-ota")]);
         }
         return true;
     }
+    if (screen == screen_battery) {
+        if (battery_screen_timer != NULL) lv_timer_pause(battery_screen_timer);
+        if (battery_return_screen != NULL &&
+            battery_return_screen != screen_battery &&
+            battery_return_screen != screen_sleep_charge) {
+            lv_obj_t *ret = battery_return_screen;
+            battery_return_screen = NULL;
+            if (ret == screen_welcome_game) {
+                open_welcome_game_screen();
+            } else if (ret == screen_welcome_mode) {
+                open_welcome_mode_screen();
+            } else {
+                refresh_settings_pages_ui();
+                lv_scr_load(ret);
+            }
+        } else {
+            refresh_settings_pages_ui();
+            lv_scr_load(settings_pages[settings_item_page("battery")]);
+        }
+        return true;
+    }
     for (i = 0; i < SETTINGS_ITEM_COUNT; i++) {
         if (settings_items[i].nav_screen != NULL && screen == *settings_items[i].nav_screen) {
-            if (screen == screen_settings || screen == screen_rotate) settings_save();
+            if (screen == screen_settings || screen == screen_volume || screen == screen_rotate) settings_save();
             refresh_settings_pages_ui();
             lv_scr_load(settings_pages[setting_page_of[i]]);
             return true;
@@ -954,7 +1083,13 @@ bool settings_handle_back(lv_obj_t *screen)
             if (settings_return_screen != NULL) {
                 lv_obj_t *ret = settings_return_screen;
                 settings_return_screen = NULL;
-                lv_scr_load(ret);
+                if (ret == screen_welcome_game) {
+                    open_welcome_game_screen();
+                } else if (ret == screen_welcome_mode) {
+                    open_welcome_mode_screen();
+                } else {
+                    lv_scr_load(ret);
+                }
             } else if (match_setup_pending && screen_match_setup != NULL) {
                 lv_scr_load(screen_match_setup);
             } else {
@@ -1167,6 +1302,62 @@ void build_settings_screen(void)
     lv_obj_align(label_settings_hint, LV_ALIGN_CENTER, 0, 24);
 
     make_top_back_btn(screen_settings);
+}
+
+void build_volume_screen(void)
+{
+    screen_volume = lv_obj_create(NULL);
+    lv_obj_set_size(screen_volume, 360, 360);
+    ff6_style_screen(screen_volume);
+    lv_obj_set_style_border_width(screen_volume, 0, 0);
+    lv_obj_set_scrollbar_mode(screen_volume, LV_SCROLLBAR_MODE_OFF);
+
+    arc_volume = lv_arc_create(screen_volume);
+    lv_obj_set_size(arc_volume, 280, 280);
+    lv_obj_align(arc_volume, LV_ALIGN_CENTER, 0, 0);
+    lv_arc_set_rotation(arc_volume, 270);
+    lv_arc_set_bg_angles(arc_volume, 0, 360);
+    lv_arc_set_range(arc_volume, 0, 100);
+    lv_arc_set_value(arc_volume, volume_percent);
+    lv_obj_remove_style(arc_volume, NULL, LV_PART_KNOB);
+    lv_obj_clear_flag(arc_volume, LV_OBJ_FLAG_CLICKABLE);
+
+    label_volume_title = lv_label_create(screen_volume);
+    lv_label_set_text(label_volume_title, LV_SYMBOL_VOLUME_MID " Volume");
+    lv_obj_set_style_text_color(label_volume_title, lv_color_hex(FF6_CYAN), 0);
+    lv_obj_set_style_text_font(label_volume_title, &lv_font_montserrat_16, 0);
+    lv_obj_align(label_volume_title, LV_ALIGN_CENTER, 0, -56);
+
+    label_volume_value = lv_label_create(screen_volume);
+    lv_label_set_text(label_volume_value, "20%");
+    lv_obj_set_style_text_color(label_volume_value, lv_color_white(), 0);
+    lv_obj_set_style_text_font(label_volume_value, &lv_font_montserrat_bold_56, 0);
+    lv_obj_align(label_volume_value, LV_ALIGN_CENTER, 0, -4);
+
+    label_volume_hint = lv_label_create(screen_volume);
+    lv_label_set_text(label_volume_hint, "Turn knob for volume");
+    lv_obj_set_style_text_color(label_volume_hint, lv_color_hex(0x98989F), 0);
+    lv_obj_set_style_text_font(label_volume_hint, &lv_font_montserrat_14, 0);
+    lv_obj_align(label_volume_hint, LV_ALIGN_CENTER, 0, 44);
+
+    btn_volume_mute = lv_btn_create(screen_volume);
+    lv_obj_remove_style_all(btn_volume_mute);
+    lv_obj_set_size(btn_volume_mute, 112, 32);
+    lv_obj_align(btn_volume_mute, LV_ALIGN_CENTER, 0, 86);
+    lv_obj_set_style_radius(btn_volume_mute, 16, 0);
+    lv_obj_set_style_bg_color(btn_volume_mute, lv_color_hex(0x3D260A), 0);
+    lv_obj_set_style_bg_opa(btn_volume_mute, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(btn_volume_mute, 1, 0);
+    lv_obj_set_style_border_color(btn_volume_mute, lv_color_hex(0xFF9F0A), 0);
+    lv_obj_add_event_cb(btn_volume_mute, event_toggle_volume_mute, LV_EVENT_CLICKED, NULL);
+
+    lbl_volume_mute = lv_label_create(btn_volume_mute);
+    lv_label_set_text(lbl_volume_mute, LV_SYMBOL_MUTE " Mute");
+    lv_obj_set_style_text_color(lbl_volume_mute, lv_color_hex(0xFF9F0A), 0);
+    lv_obj_set_style_text_font(lbl_volume_mute, &lv_font_montserrat_12, 0);
+    lv_obj_center(lbl_volume_mute);
+
+    make_top_back_btn(screen_volume);
 }
 
 void build_battery_screen(void)
@@ -1433,7 +1624,15 @@ static void cb_ota_back(lv_event_t *e)
     knobby_ota_stop();
     if (ota_poll_timer != NULL) lv_timer_pause(ota_poll_timer);
     if (ota_return_screen != NULL && ota_return_screen != screen_ota_update) {
-        lv_scr_load(ota_return_screen);
+        lv_obj_t *ret = ota_return_screen;
+        ota_return_screen = NULL;
+        if (ret == screen_welcome_game) {
+            open_welcome_game_screen();
+        } else if (ret == screen_welcome_mode) {
+            open_welcome_mode_screen();
+        } else {
+            lv_scr_load(ret);
+        }
     } else {
         lv_scr_load(settings_pages[settings_item_page("wifi-ota")]);
     }

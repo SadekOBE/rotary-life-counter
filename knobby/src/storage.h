@@ -8,6 +8,8 @@ void settings_save(void);
 
 int nvs_get_brightness(void);
 void nvs_set_brightness(int value);
+int nvs_get_volume(void);
+void nvs_set_volume(int value);
 int nvs_get_auto_dim(void);
 void nvs_set_auto_dim(int value);
 

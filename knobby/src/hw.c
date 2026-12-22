@@ -3,8 +3,10 @@
 #include "net_sync.h"
 #if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include "../knobby_leds.h"
+#include "../knobby_audio.h"
 #else
 static inline void knobby_leds_off(void) {}
+static inline void knobby_audio_set_volume(int p) { (void)p; }
 #endif
 #include "driver/ledc.h"
 #include "esp_sleep.h"
@@ -23,6 +25,7 @@ static inline void knobby_leds_off(void) {}
 
 // ---------- state ----------
 int brightness_percent = DEFAULT_BRIGHTNESS_PERCENT;
+int volume_percent = DEFAULT_VOLUME_PERCENT;
 bool dimmed = false;
 float battery_voltage = 0.0f;
 int battery_percent = -1;
@@ -480,6 +483,18 @@ void change_brightness(int delta)
     brightness_apply();
 }
 
+void volume_apply(void)
+{
+    knobby_audio_set_volume(volume_percent);
+}
+
+void change_volume(int delta)
+{
+    volume_percent = clamp_volume(volume_percent + delta);
+    nvs_set_volume(volume_percent);
+    volume_apply();
+}
+
 // ---------- auto-dim ----------
 bool activity_kick(void)
 {
@@ -536,6 +551,8 @@ void knob_hw_init(void)
     knob_nvs_init();
     brightness_init();
     brightness_percent = nvs_get_brightness();
+    volume_percent = nvs_get_volume();
+    volume_apply();
     last_activity_tick = lv_tick_get();
     auto_dim_timer = lv_timer_create(auto_dim_timer_cb, AUTO_DIM_CHECK_PERIOD_MS, NULL);
     lv_timer_create(battery_icon_timer_cb, BATTERY_BLINK_PERIOD_MS, NULL);

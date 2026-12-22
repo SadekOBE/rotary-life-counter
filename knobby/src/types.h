@@ -16,6 +16,7 @@
 #define COUNTER_MAX 9999
 #define DEFAULT_LIFE_TOTAL 40
 #define DEFAULT_BRIGHTNESS_PERCENT 30
+#define DEFAULT_VOLUME_PERCENT 20
 #define INTRO_CHAR_COUNT 7
 #define MULTIPLAYER_COUNT 6
 #define KNOB_EVENT_QUEUE_SIZE 32
@@ -85,6 +86,13 @@ static inline int clamp_life(int value)
 static inline int clamp_brightness(int value)
 {
     if (value < 1) return 1;
+    if (value > 100) return 100;
+    return value;
+}
+
+static inline int clamp_volume(int value)
+{
+    if (value < 0) return 0;
     if (value > 100) return 100;
     return value;
 }

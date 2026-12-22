@@ -6,6 +6,7 @@
 // ---------- cached state ----------
 static bool settings_dirty = false;
 static int cached_brightness = DEFAULT_BRIGHTNESS_PERCENT;
+static int cached_volume = DEFAULT_VOLUME_PERCENT;
 static int cached_auto_dim = AUTO_DIM_15S;
 static int cached_color_mode = 0;
 static int cached_deselect_timeout = DESELECT_5S; /* index: 0=never, 1=5s (default), 2=15s, 3=30s */
@@ -33,6 +34,7 @@ void knob_nvs_init(void)
     if (nvs_open("knobby", NVS_READONLY, &handle) == ESP_OK) {
         int8_t dim_val = AUTO_DIM_15S;
         int8_t bri_val = DEFAULT_BRIGHTNESS_PERCENT;
+        int8_t vol_val = DEFAULT_VOLUME_PERCENT;
         int8_t lc_val = 0;
         int8_t dt_val = DESELECT_5S;
         int8_t rot_val = ORIENTATION_MODE_TABLETOP;
@@ -43,6 +45,7 @@ void knob_nvs_init(void)
 
         nvs_get_i8(handle, "auto_dim", &dim_val);
         nvs_get_i8(handle, "brightness", &bri_val);
+        nvs_get_i8(handle, "volume", &vol_val);
         nvs_get_i8(handle, "color_mode", &lc_val);
         nvs_get_i8(handle, "desel_time", &dt_val);
         nvs_get_i8(handle, "rotation", &rot_val);
@@ -59,6 +62,7 @@ void knob_nvs_init(void)
                                    : rot_val;
         cached_display_rotation = (dr_val < 0 || dr_val >= DISPLAY_ROTATION_COUNT) ? 0 : dr_val;
         cached_brightness = clamp_brightness(bri_val);
+        cached_volume = clamp_volume(vol_val);
         cached_num_players = (np_val < 1) ? 1 : (np_val > MAX_GAME_PLAYERS) ? MAX_GAME_PLAYERS : np_val;
         cached_players_to_track = (pt_val < 1) ? 1 : (pt_val > MAX_DISPLAY_PLAYERS) ? MAX_DISPLAY_PLAYERS : pt_val;
         /* Every consumer assumes track <= num_players; foreign/old NVS could
@@ -98,6 +102,11 @@ int nvs_get_brightness(void)
     return cached_brightness;
 }
 
+int nvs_get_volume(void)
+{
+    return cached_volume;
+}
+
 int nvs_get_auto_dim(void)
 {
     return cached_auto_dim;
@@ -107,6 +116,12 @@ int nvs_get_auto_dim(void)
 void nvs_set_brightness(int value)
 {
     cached_brightness = clamp_brightness(value);
+    settings_dirty = true;
+}
+
+void nvs_set_volume(int value)
+{
+    cached_volume = clamp_volume(value);
     settings_dirty = true;
 }
 
@@ -264,6 +279,7 @@ void settings_save(void)
     if (nvs_open("knobby", NVS_READWRITE, &handle) == ESP_OK) {
         nvs_set_i8(handle, "auto_dim", (int8_t)cached_auto_dim);
         nvs_set_i8(handle, "brightness", (int8_t)cached_brightness);
+        nvs_set_i8(handle, "volume", (int8_t)cached_volume);
         nvs_set_i8(handle, "color_mode", (int8_t)cached_color_mode);
         nvs_set_i8(handle, "desel_time", (int8_t)cached_deselect_timeout);
         nvs_set_i8(handle, "rotation", (int8_t)cached_orientation);
