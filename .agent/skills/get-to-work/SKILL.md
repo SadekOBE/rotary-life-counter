@@ -1,3 +1,8 @@
+---
+name: get-to-work
+description: Engineering and architecture assistant for the Rotary Life Counter (knobby) ESP32-S3 multi-use card and board game life counter project. Use whenever working on Rotary Life Counter firmware, ESP-NOW multiplayer, LVGL UI, dual-board K518/K718 hardware, Scryfall art caching, Google Apps Script Sheets sync, OTA releases, PROJECT.md updates, or expanding the counter beyond MTG Commander to other card and board games.
+---
+
 # Rotary Life Counter
 
 ## Part 1: Agent Role
