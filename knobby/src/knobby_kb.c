@@ -1,0 +1,379 @@
+#include "knobby_kb.h"
+#include "ff6_theme.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* All 26 letters on ONE single QWERTY keyboard (10 + 9 + 7 = 26).
+   Swipe RIGHT cycles Letters -> Numbers -> Symbols -> Letters.
+   Swipe UP toggles Caps Lock. */
+
+static const int kb_row_counts[KNOBBY_KB_ROWS] = {10, 9, 7};
+
+static const char * const kb_letters_lower[KNOBBY_KB_ROWS] = {
+    "qwertyuiop",
+    "asdfghjkl",
+    "zxcvbnm"
+};
+
+static const char * const kb_letters_upper[KNOBBY_KB_ROWS] = {
+    "QWERTYUIOP",
+    "ASDFGHJKL",
+    "ZXCVBNM"
+};
+
+static const char * const kb_numbers[KNOBBY_KB_ROWS] = {
+    "1234567890",
+    "-/:;()$&@",
+    ".,?!'\"#"
+};
+
+static const char * const kb_symbols[KNOBBY_KB_ROWS] = {
+    "[]{}#%^*+=",
+    "_\\|~<>@$-",
+    ".,?!'\":;"
+};
+
+static lv_obj_t *make_kb_btn(lv_obj_t *parent, lv_coord_t w, lv_coord_t h,
+                             lv_coord_t x, lv_coord_t y,
+                             lv_event_cb_t cb, void *user_data)
+{
+    lv_obj_t *btn = lv_btn_create(parent);
+    lv_obj_remove_style_all(btn);
+    lv_obj_clear_flag(btn, LV_OBJ_FLAG_PRESS_LOCK);
+    lv_obj_add_flag(btn, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_size(btn, w, h);
+    lv_obj_set_pos(btn, x, y);
+    ff6_style_btn(btn, 3);
+    lv_obj_set_style_border_width(btn, 1, 0);
+    if (cb != NULL) {
+        lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, user_data);
+    }
+    return btn;
+}
+
+static const char *kb_get_row(const knobby_kb_t *kb, int r)
+{
+    if (r < 0 || r >= KNOBBY_KB_ROWS) return "";
+    if (kb->mode == 0) {
+        return kb->caps ? kb_letters_upper[r] : kb_letters_lower[r];
+    } else if (kb->mode == 1) {
+        return kb_numbers[r];
+    } else {
+        return kb_symbols[r];
+    }
+}
+
+static void kb_refresh(knobby_kb_t *kb)
+{
+    if (kb == NULL) return;
+    for (int r = 0; r < KNOBBY_KB_ROWS; r++) {
+        const char *row = kb_get_row(kb, r);
+        int cols = kb_row_counts[r];
+        for (int c = 0; c < cols; c++) {
+            if (kb->key_lbls[r][c] == NULL) continue;
+            char ks[2] = {row[c], '\0'};
+            lv_label_set_text(kb->key_lbls[r][c], ks);
+            if (kb->mode == 0 && kb->caps) {
+                lv_obj_set_style_text_color(kb->key_lbls[r][c], lv_color_hex(FF6_GOLD), 0);
+            } else {
+                lv_obj_set_style_text_color(kb->key_lbls[r][c], lv_color_hex(FF6_TEXT), 0);
+            }
+        }
+    }
+
+    if (kb->lbl_mode_hint != NULL) {
+        if (kb->mode == 0) {
+            lv_label_set_text(kb->lbl_mode_hint,
+                              kb->caps ? "CAPS LOCK  |  Swipe -> 123"
+                                       : "abc  |  Swipe -> 123  ^ CAPS");
+            lv_obj_set_style_text_color(kb->lbl_mode_hint,
+                                        lv_color_hex(kb->caps ? FF6_GOLD : FF6_SUBTEXT), 0);
+        } else if (kb->mode == 1) {
+            lv_label_set_text(kb->lbl_mode_hint, "123  |  Swipe -> #+=  ^ ABC");
+            lv_obj_set_style_text_color(kb->lbl_mode_hint, lv_color_hex(FF6_CYAN), 0);
+        } else {
+            lv_label_set_text(kb->lbl_mode_hint, "#+=  |  Swipe -> abc  ^ ABC");
+            lv_obj_set_style_text_color(kb->lbl_mode_hint, lv_color_hex(FF6_GOLD), 0);
+        }
+    }
+}
+
+static void cb_kb_gesture(lv_event_t *e)
+{
+    knobby_kb_t *kb = (knobby_kb_t *)lv_event_get_user_data(e);
+    if (kb == NULL) return;
+    lv_indev_t *indev = lv_indev_get_act();
+    if (indev == NULL) return;
+    lv_dir_t dir = lv_indev_get_gesture_dir(indev);
+
+    if (dir == LV_DIR_RIGHT) {
+        kb->mode = (kb->mode + 1) % 3; /* Letters -> Numbers -> Symbols -> Letters */
+        kb_refresh(kb);
+        lv_indev_wait_release(indev);
+    } else if (dir == LV_DIR_TOP) {
+        if (kb->mode != 0) {
+            kb->mode = 0;
+            kb->caps = true;
+        } else {
+            kb->caps = !kb->caps;
+        }
+        kb_refresh(kb);
+        lv_indev_wait_release(indev);
+    }
+}
+
+static void cb_kb_char(lv_event_t *e)
+{
+    knobby_kb_t *kb = (knobby_kb_t *)lv_event_get_user_data(e);
+    lv_obj_t *btn = lv_event_get_target(e);
+    int code = (int)(intptr_t)lv_obj_get_user_data(btn);
+    if (kb == NULL || kb->on_char == NULL) return;
+
+    if (code == -1) {
+        kb->on_char(' ', kb->user_data);
+        return;
+    }
+    int r = code / KNOBBY_KB_MAX_COLS;
+    int c = code % KNOBBY_KB_MAX_COLS;
+    if (r < 0 || r >= KNOBBY_KB_ROWS || c < 0 || c >= kb_row_counts[r]) return;
+    char ch = kb_get_row(kb, r)[c];
+    if (ch != '\0') {
+        kb->on_char(ch, kb->user_data);
+    }
+}
+
+static void cb_kb_bksp(lv_event_t *e)
+{
+    knobby_kb_t *kb = (knobby_kb_t *)lv_event_get_user_data(e);
+    if (kb != NULL && kb->on_bksp != NULL) kb->on_bksp(kb->user_data);
+}
+
+static void cb_kb_clear(lv_event_t *e)
+{
+    knobby_kb_t *kb = (knobby_kb_t *)lv_event_get_user_data(e);
+    if (kb == NULL) return;
+    if (kb->on_clear != NULL) {
+        kb->on_clear(kb->user_data);
+    } else if (kb->on_bksp != NULL) {
+        /* Fallback if caller didn't register on_clear */
+        for (int i = 0; i < 64; i++) kb->on_bksp(kb->user_data);
+    }
+    knobby_kb_set_text(kb, "");
+}
+
+static void cb_kb_action(lv_event_t *e)
+{
+    knobby_kb_t *kb = (knobby_kb_t *)lv_event_get_user_data(e);
+    if (kb != NULL && kb->on_action != NULL) kb->on_action(kb->user_data);
+}
+
+static void cb_kb_minimize(lv_event_t *e)
+{
+    knobby_kb_t *kb = (knobby_kb_t *)lv_event_get_user_data(e);
+    if (kb == NULL) return;
+    if (kb->on_minimize != NULL) {
+        kb->on_minimize(kb->user_data);
+    } else {
+        knobby_kb_set_visible(kb, false);
+    }
+}
+
+knobby_kb_t *knobby_kb_create(lv_obj_t *parent, lv_coord_t y_offset,
+                              const char *action_label,
+                              knobby_kb_char_cb_t on_char,
+                              knobby_kb_void_cb_t on_bksp,
+                              knobby_kb_void_cb_t on_action,
+                              void *user_data)
+{
+    (void)y_offset; /* Full-screen overlay covers 360x360 */
+    knobby_kb_t *kb = (knobby_kb_t *)calloc(1, sizeof(knobby_kb_t));
+    if (kb == NULL) return NULL;
+
+    kb->on_char = on_char;
+    kb->on_bksp = on_bksp;
+    kb->on_action = on_action;
+    kb->user_data = user_data;
+    snprintf(kb->placeholder, sizeof(kb->placeholder), "Type here...");
+
+    /* Almost full-screen 360x360 FFVI modal keyboard overlay */
+    kb->root = lv_obj_create(parent);
+    lv_obj_remove_style_all(kb->root);
+    lv_obj_set_size(kb->root, 360, 360);
+    lv_obj_set_pos(kb->root, 0, 0);
+    ff6_style_screen(kb->root);
+    lv_obj_add_flag(kb->root, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(kb->root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(kb->root, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_event_cb(kb->root, cb_kb_gesture, LV_EVENT_GESTURE, kb);
+
+    /* Top text preview bar (y=40, w=228, h=38) with 'X' clear button at right end */
+    kb->top_bar = lv_obj_create(kb->root);
+    lv_obj_remove_style_all(kb->top_bar);
+    lv_obj_set_size(kb->top_bar, 228, 38);
+    lv_obj_set_pos(kb->top_bar, 66, 40);
+    ff6_style_window(kb->top_bar, 4);
+    lv_obj_clear_flag(kb->top_bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(kb->top_bar, LV_OBJ_FLAG_GESTURE_BUBBLE);
+
+    kb->lbl_preview = lv_label_create(kb->top_bar);
+    lv_label_set_text(kb->lbl_preview, kb->placeholder);
+    lv_label_set_long_mode(kb->lbl_preview, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(kb->lbl_preview, 178);
+    lv_obj_set_style_text_color(kb->lbl_preview, lv_color_hex(FF6_SUBTEXT), 0);
+    lv_obj_set_style_text_font(kb->lbl_preview, &lv_font_montserrat_16, 0);
+    lv_obj_align(kb->lbl_preview, LV_ALIGN_LEFT_MID, 10, 0);
+
+    kb->btn_clear = lv_btn_create(kb->top_bar);
+    lv_obj_remove_style_all(kb->btn_clear);
+    lv_obj_clear_flag(kb->btn_clear, LV_OBJ_FLAG_PRESS_LOCK);
+    lv_obj_set_size(kb->btn_clear, 30, 28);
+    lv_obj_align(kb->btn_clear, LV_ALIGN_RIGHT_MID, -4, 0);
+    ff6_style_danger_btn(kb->btn_clear, 3);
+    lv_obj_set_style_border_width(kb->btn_clear, 1, 0);
+    lv_obj_add_event_cb(kb->btn_clear, cb_kb_clear, LV_EVENT_CLICKED, kb);
+    {
+        lv_obj_t *lx = lv_label_create(kb->btn_clear);
+        lv_label_set_text(lx, "X");
+        lv_obj_set_style_text_color(lx, lv_color_hex(FF6_TEXT), 0);
+        lv_obj_set_style_text_font(lx, &lv_font_montserrat_14, 0);
+        lv_obj_center(lx);
+    }
+
+    /* Subtle mode + gesture hint strip (y=84) */
+    kb->lbl_mode_hint = lv_label_create(kb->root);
+    lv_label_set_text(kb->lbl_mode_hint, "abc  |  Swipe -> 123  ^ CAPS");
+    lv_obj_set_style_text_color(kb->lbl_mode_hint, lv_color_hex(FF6_SUBTEXT), 0);
+    lv_obj_set_style_text_font(kb->lbl_mode_hint, &lv_font_montserrat_12, 0);
+    lv_obj_align(kb->lbl_mode_hint, LV_ALIGN_TOP_MID, 0, 84);
+
+    /* Main 3-row QWERTY key grid (all 26 letters on one screen: 10 + 9 + 7)
+       Row 0 (y=106): 10 keys x 29px + 9 x 3px = 317px (fits 330px chord)
+       Row 1 (y=150):  9 keys x 32px + 8 x 3px = 312px (fits 355px chord)
+       Row 2 (y=194):  7 keys x 36px + 6 x 4px = 276px (fits 342px chord) */
+    {
+        const int row_kw[KNOBBY_KB_ROWS]  = {29, 32, 36};
+        const int row_gap[KNOBBY_KB_ROWS] = { 3,  3,  4};
+        const int row_y[KNOBBY_KB_ROWS]   = {106, 150, 194};
+        const int kh = 40;
+
+        for (int r = 0; r < KNOBBY_KB_ROWS; r++) {
+            int cols = kb_row_counts[r];
+            int kw = row_kw[r];
+            int gap = row_gap[r];
+            int total_w = cols * kw + (cols - 1) * gap;
+            int start_x = (360 - total_w) / 2;
+
+            for (int c = 0; c < cols; c++) {
+                lv_obj_t *kbtn = make_kb_btn(kb->root, (lv_coord_t)kw, (lv_coord_t)kh,
+                                             (lv_coord_t)(start_x + c * (kw + gap)),
+                                             (lv_coord_t)row_y[r], cb_kb_char, kb);
+                lv_obj_set_user_data(kbtn, (void *)(intptr_t)(r * KNOBBY_KB_MAX_COLS + c));
+                lv_obj_t *kl = lv_label_create(kbtn);
+                lv_label_set_text(kl, "a");
+                lv_obj_set_style_text_color(kl, lv_color_hex(FF6_TEXT), 0);
+                lv_obj_set_style_text_font(kl, &lv_font_montserrat_16, 0);
+                lv_obj_center(kl);
+                kb->key_btns[r][c] = kbtn;
+                kb->key_lbls[r][c] = kl;
+            }
+        }
+    }
+
+    /* Row 4 (y=242): [Space] [Bksp] [Action] — no numbers/symbols buttons! */
+    {
+        lv_coord_t y4 = 242;
+        lv_obj_t *l;
+
+        lv_obj_t *bsp = make_kb_btn(kb->root, 106, 36, 57, y4, cb_kb_char, kb);
+        lv_obj_set_user_data(bsp, (void *)(intptr_t)-1);
+        l = lv_label_create(bsp);
+        lv_label_set_text(l, "Space");
+        lv_obj_set_style_text_color(l, lv_color_hex(FF6_TEXT), 0);
+        lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+        lv_obj_center(l);
+
+        lv_obj_t *bbk = make_kb_btn(kb->root, 52, 36, 169, y4, cb_kb_bksp, kb);
+        l = lv_label_create(bbk);
+        lv_label_set_text(l, LV_SYMBOL_BACKSPACE);
+        lv_obj_set_style_text_color(l, lv_color_hex(FF6_GOLD), 0);
+        lv_obj_set_style_text_font(l, &lv_font_montserrat_16, 0);
+        lv_obj_center(l);
+
+        kb->btn_action = make_kb_btn(kb->root, 76, 36, 227, y4, cb_kb_action, kb);
+        lv_obj_set_style_bg_color(kb->btn_action, lv_color_hex(FF6_WIN_ELEV_TOP), 0);
+        lv_obj_set_style_bg_grad_color(kb->btn_action, lv_color_hex(FF6_WIN_ELEV_BOT), 0);
+        lv_obj_set_style_border_color(kb->btn_action, lv_color_hex(FF6_CYAN), 0);
+        kb->lbl_action = lv_label_create(kb->btn_action);
+        lv_label_set_text(kb->lbl_action, (action_label != NULL) ? action_label : "OK");
+        lv_obj_set_style_text_color(kb->lbl_action, lv_color_hex(FF6_TEXT), 0);
+        lv_obj_set_style_text_font(kb->lbl_action, &lv_font_montserrat_14, 0);
+        lv_obj_center(kb->lbl_action);
+    }
+
+    /* Bottom Minimize button (y=286, centered, 118x34 — fits cleanly inside 226px chord) */
+    kb->btn_minimize = make_kb_btn(kb->root, 118, 34, 121, 286, cb_kb_minimize, kb);
+    {
+        lv_obj_t *lm = lv_label_create(kb->btn_minimize);
+        lv_label_set_text(lm, LV_SYMBOL_DOWN " Hide");
+        lv_obj_set_style_text_color(lm, lv_color_hex(FF6_GOLD), 0);
+        lv_obj_set_style_text_font(lm, &lv_font_montserrat_14, 0);
+        lv_obj_center(lm);
+    }
+
+    kb_refresh(kb);
+    return kb;
+}
+
+void knobby_kb_set_callbacks(knobby_kb_t *kb,
+                             knobby_kb_void_cb_t on_clear,
+                             knobby_kb_void_cb_t on_minimize)
+{
+    if (kb == NULL) return;
+    kb->on_clear = on_clear;
+    kb->on_minimize = on_minimize;
+}
+
+void knobby_kb_set_text(knobby_kb_t *kb, const char *text)
+{
+    if (kb == NULL || kb->lbl_preview == NULL) return;
+    if (text != NULL && text[0] != '\0') {
+        /* Show the trailing part if very long so newly typed chars stay visible */
+        size_t len = strlen(text);
+        const char *shown = (len > 18) ? (text + len - 18) : text;
+        lv_label_set_text(kb->lbl_preview, shown);
+        lv_obj_set_style_text_color(kb->lbl_preview, lv_color_hex(FF6_TEXT), 0);
+    } else {
+        lv_label_set_text(kb->lbl_preview, kb->placeholder);
+        lv_obj_set_style_text_color(kb->lbl_preview, lv_color_hex(FF6_SUBTEXT), 0);
+    }
+}
+
+void knobby_kb_set_placeholder(knobby_kb_t *kb, const char *placeholder)
+{
+    if (kb == NULL || placeholder == NULL) return;
+    snprintf(kb->placeholder, sizeof(kb->placeholder), "%s", placeholder);
+}
+
+void knobby_kb_set_action_label(knobby_kb_t *kb, const char *label)
+{
+    if (kb == NULL || kb->lbl_action == NULL || label == NULL) return;
+    lv_label_set_text(kb->lbl_action, label);
+}
+
+void knobby_kb_set_visible(knobby_kb_t *kb, bool visible)
+{
+    if (kb == NULL || kb->root == NULL) return;
+    if (visible) {
+        lv_obj_clear_flag(kb->root, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(kb->root);
+    } else {
+        lv_obj_add_flag(kb->root, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+bool knobby_kb_is_visible(const knobby_kb_t *kb)
+{
+    if (kb == NULL || kb->root == NULL) return false;
+    return !lv_obj_has_flag(kb->root, LV_OBJ_FLAG_HIDDEN);
+}

@@ -1,0 +1,203 @@
+# Rotary Life Counter — `PROJECT.md`
+
+> Living engineering handoff & architecture reference for **Rotary Life Counter** (internal sketch/source folder: `knobby/`). Keep this file updated after every firmware release or Google Apps Script change so any agent or developer can resume work with full context.
+
+---
+
+## 1. Current Status & Production Endpoints
+
+| Item | Current Value |
+|---|---|
+| **Public Product Name** | Rotary Life Counter |
+| **Current Firmware** | **v46** (`KNOBBY_FW_VERSION_NUM 46`, `KNOBBY_FW_VERSION "v46"` in `knobby/knobby_ota.h`) |
+| **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
+| **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
+| **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
+| **OTA Release Binary** | `rotary-life-counter.bin` |
+| **Google Sheet (`MTG Stats`)** | `https://docs.google.com/spreadsheets/d/1c1WV1cPoXaz8qBZWixyXpoX_12AYXG0BgbJVjjduado/edit` |
+| **Target Toolchain** | Arduino CLI / ESP32 Core `3.3.12`, LVGL `8.3.11`, zero new external libraries |
+
+---
+
+## 2. Hardware & Dual-Board Architecture
+
+A **single auto-detecting ESP32-S3 binary** runs on both supported hardware revisions. At boot, `board_detect()` (`knobby/board_detect.c`) probes the CST816S touch controller (`0x15`) on each candidate's I2C pins (`board_k518` first, then `board_k718`), falling back to `board_k518` if detection fails.
+
+| Capability | Legacy: Waveshare `JC3636K518` | New: Guition `JC3636K718C_I` |
+|---|---|---|
+| **MCU / Flash / PSRAM** | ESP32-S3, 16 MB Flash, OPI PSRAM | ESP32-S3, 16 MB Flash, OPI PSRAM |
+| **Display & Touch** | 360×360 round ST77916 + CST816S | 360×360 round ST77916 + CST816S |
+| **Haptics (`DRV2605`)** | LRA motor (`is_erm = false`) | ERM motor (`is_erm = true`) |
+| **RGB LED Ring** | None (`led_pin = -1`, safe no-op) | 13× WS2812B on `GPIO0` (native RMT driver) |
+| **Speaker Audio** | None (`i2s` pins `-1`, safe no-op) | PCM5100A I2S DAC (`BCK=3, WS=45, DOUT=42, MUTE=46`) |
+
+### Custom Partition Table (`knobby/partitions.csv`)
+- `nvs`: `0x9000` (20 KB)
+- `otadata`: `0xe000` (8 KB)
+- `app0` (`ota_0`): `0x10000` (`0x640000` = 6.25 MB)
+- `app1` (`ota_1`): `0x650000` (`0x640000` = 6.25 MB)
+- `spiffs`: `0xc90000` (`0x360000` = 3.375 MB — stores profile/match DB and cached Scryfall commander art)
+- `coredump`: `0xFF0000` (64 KB)
+
+---
+
+## 3. Repository & Codebase Map
+
+| Path | Responsibility |
+|---|---|
+| `google_sheets_sync.gs` | Google Apps Script Web App (`doGet` / `doPost` + `Knobby Sync` Sheet menu) for two-way sync of `Matches`, `Overall`, and `Decks`. |
+| `manifest.json` | GitHub OTA manifest schema (`version`, `label`, `notes`, `bin_url`). |
+| `knobby/knobby.ino` | Arduino entry point, setup/loop, dynamic 80/240 MHz CPU scaling, idle/activity loop. |
+| `knobby/board_detect.c/.h`, `board_pins.c` | Runtime dual-board I2C probe (`K518` vs `K718`) and pin tables. |
+| `knobby/knobby_ota.h/.cpp`, `ota_config.h` | Firmware version macros, GitHub manifest checker, HTTPS pull-OTA, local HTTP push-OTA. |
+| `knobby/knobby_net.h/.cpp`, `src/net_sync.h` | ESP-NOW table multiplayer transport, state/commander/art packets, TX power & beacon tuning. |
+| `knobby/knobby_scryfall.h/.cpp`, `sheets_config.h` | Wi-Fi HTTP/HTTPS worker, Scryfall card search + art JPEG/PNG download (`stb_image.h`), PSRAM pre-cache queue (`MAX_PRECACHE_QUEUE = 128`), Google Sheets POST client. |
+| `knobby/knobby_audio.h/.cpp`, `knobby_sfx_data.h` | Native ESP32-S3 I2S PCM WAV SFX player (PCM5100A on K718, 22.05 kHz mono upsampled 2× to 44.1 kHz stereo, priority-aware preemption, safe no-op on K518). |
+| `knobby/knobby_haptics.h/.cpp` | Native TI DRV2605 driver (LRA on K518, ERM on K718). |
+| `knobby/knobby_leds.h/.cpp` | Native RMT WS2812B 13-LED ring driver (K718 only). |
+| `knobby/src/game.c/.h` | Core match state, life/commander damage, turn tracking, first-player roulette, elimination order, turn-order calculation, ESP-NOW state apply/commit. |
+| `knobby/src/profiles.c/.h` | Player profiles, saved commanders, borrowed-deck handling, match history (`db`), Overall Stats UI, Google Sheets response parser (`knobby_on_sheets_sync_done`), pre-cache trigger. |
+| `knobby/src/ui_mp.c/.h`, `ui_1p.c`, `ui_player_menu.c` | Multiplayer/1P LVGL UI, seat cards, commander art rendering, win celebration. |
+| `knobby/src/welcome.c/.h`, `game_mode.c`, `settings.c` | Landing/host/join flow, player count & timer setup (`host_setup_pending`), Wi-Fi/OTA/settings screens. |
+| `knobby/src/storage.c/.h`, `types.h` | NVS settings persistence and SPIFFS binary DB save/load. |
+| `knobby/lv_conf.h`, `src/fonts/` | LVGL 8.3.11 config and enabled fonts. |
+
+---
+
+## 4. Core Subsystems & Invariants (Do Not Break)
+
+### 4.1 ESP-NOW Multiplayer & Battery Optimization
+- **250-Byte Packet Ceiling**: `knobby_net_packet_t` is guarded by `static_assert(sizeof(knobby_net_packet_t) <= 250)` in `knobby/knobby_net.cpp`. Never exceed 250 bytes on any ESP-NOW struct (`net_sync_commanders_t` is 189 bytes and carries `borrowed_mask` for 2-way deck ownership).
+- **Host-Only Start Match**: `NET_SYNC_MATCH_STARTED_BIT = 0x80u` is packed into `day_night`. Joiners see a non-clickable `Wait for Host` / `Wait Host` indicator and auto-transition into `screen_multiplayer` when the Host starts.
+- **Host Setup Flow (`host_setup_pending`)**: Clicking **Host** opens player count & timer configuration first; ESP-NOW room opens with clean seats only after the Host confirms and taps **Open Room** (prevents joiners from seeing stale seats from a previous game).
+- **ESP-IDF Radio Teardown Order (`knobby_net_radio_down()`)**: Always tear down in strict order: `esp_now_unregister_recv_cb()` → `esp_now_deinit()` → `knobby_wifi_set_enabled_esp(false, NULL, NULL)`.
+- **Art Queue Cleanup (`art_clear_all_queues()`)**: Must call `art_tx_reset(); art_rx_reset();` (do **not** recurse into itself—that caused the v43 crash on New Game / Back).
+- **Battery Optimizations (v41+)**:
+  - Dynamic CPU scaling (`80 MHz` idle / `240 MHz` active) in `knobby/knobby.ino`.
+  - TX power set to `WIFI_POWER_11dBm` during ESP-NOW table play, restored to `WIFI_POWER_19_5dBm` for router Wi-Fi (`knobby_net.cpp`).
+  - `NET_SYNC_IDLE_MAX_MS = 45U` and `KNOBBY_NET_BEACON_MS = 12000UL` (12 s background beacon).
+  - `activity_kick()` fires automatically on local turn start in `net_sync_apply_state()` (`src/game.c`) so the active player's screen wakes immediately.
+
+### 4.2 Turn-Order Tracking (`1st`–`4th`)
+- `match_initial_first_player` (`src/game.c`) tracks which seat went 1st in the match and is used by `game_get_seat_turn_order()` and `game_get_finish_turn_orders()`.
+- **Must be set** via `game_set_initial_first_player()` on:
+  - Roulette spin, landing, and match start (`player_select_anim_cb`, `start_player_selection_animation`, `start_synced_player_selection_animation`).
+  - `net_sync_apply_state()` **only** when `epoch_newer > 0 || in->turn_number <= 1` (never overwrite on Turn 2+ when the initial first player is eliminated and `turn_starting_player` advances to the next alive seat).
+- `reset_game_state()` and `epoch_newer > 0` must both reset `match_initial_first_player = 0` and `elim_order_count = 0`.
+- On the device, `profiles.c` stores all-time `T|pos|games|wins` totals from Sheets in static RAM (`synced_to_games[4]`, `synced_to_wins[4]`, `has_synced_to`) to avoid changing `sizeof(db)` / SPIFFS binary layout, falling back cleanly to `db.match_place_turn_order` before a Sync.
+
+### 4.3 Google Sheets Two-Way Sync (`google_sheets_sync.gs`)
+- **Tabs**:
+  - `Matches`: 22 columns (`MatchID`..`Place4TurnOrder`).
+  - `Overall`: Auto-rebuilt on every `doPost()` via `rebuildOverallSheet_(ss, allMatches)`. Contains summary metrics, **Top 3 Commanders (3+G, Bayesian 25% prior)**, **Win Rate by Turn Order (`1st`–`4th`)**, **Player Leaderboard**, and **Commander Leaderboard**.
+  - `Decks`: Authoritative `Player | Commander` ownership table (auto-seeded once from majority-owner history if empty).
+- **Compact Pipe Response (`buildCompactResponse_()`)**:
+  - `OK|<total_matches>`
+  - `M|<dur>|<turns>|<winner_idx>|<pc>|<winner>|<wcmdr>|<p1>|<c1>...|<to1>|<to2>|<to3>|<to4>` (newest 40 matches)
+  - `P|<name>|<games>|<wins>` (top 32 players)
+  - `C|<name>|<games>|<wins>` (top 32 commanders)
+  - `T|<pos>|<games>|<wins>` (all-time turn-order stats, `pos` = 1..4)
+  - `D|<player>|<commander>` (up to 120 owned decks)
+- **Data Integrity Guards**:
+  - `isValidMatch_(m)`: Rejects matches where `Winner` is not in `P1..P6`, or where `WinnerCommander` is recorded alongside seat commanders but doesn't appear in the game or conflicts with the winner's own seat commander.
+  - `makeMatchFingerprint_(m)` + `cleanMatchesSheet_(sh)`: Seat-order-independent fingerprint (`duration + winner + sorted player:commander` pairs; adds `turns + date` if `duration === 0`). Removes invalid and duplicate rows bottom-up, keeping the most complete row (preferring populated `WinnerTurnOrder`). Runs on both `rebuildAllMenu()` and `doPost()`.
+  - **Number Formatting**: `rebuildOverallSheet_()` explicitly applies `"0"` to all `Total Matches`, `Games`, and `Wins` ranges, `"0.0"` to `Avg Turns`, and `"0%"` / `"0.0%"` to rate columns so `Wins` can never inherit `%` formatting.
+- **Clean-Sync Deck Ownership Gate (`db.defaults_v3_applied` in `profiles.c`)**:
+  - `< 4`: legacy knob → pull-only (does not upload potentially polluted local decks).
+  - `4`: synced clean with authoritative `Decks` tab.
+  - `5`: dirty after locally adding a genuinely new owned commander → uploads owned decks on next Sync, then resets to `4`.
+
+### 4.4 Scryfall Art Pre-Cache & LVGL Constraints
+- `MAX_PRECACHE_QUEUE = 128` allocated in PSRAM (`knobby_scryfall.cpp`). `precache_art_t` and `precache_q` **must** remain declared above `knobby_scryfall_init()`.
+- **Enabled LVGL Montserrat Fonts (`knobby/lv_conf.h`)**: ONLY `12`, `14`, `16`, `22`, `32` (plus custom files in `knobby/src/fonts/`: bold `36/44/56/116`, regular `48`, mana icons `16`). Using any other `lv_font_montserrat_*` size (e.g., `10`, `18`, `20`, `24`) will fail to compile.
+- **External Libraries**: None beyond ESP32 Core `3.3.12` built-ins, already-installed libraries (`lvgl 8.3.11`, `ESP32_IO_Expander`, `ESP32_Display_Panel`, `esp-lib-utils`, `TJpg_Decoder`), and single-header `stb_image.h` (`https://raw.githubusercontent.com/nothings/stb/master/stb_image.h`).
+
+---
+
+## 5. Build, Windows Workflow & OTA Release Pipeline
+
+### Local Windows Paths & Config Preservation
+- **Sketch Directory**: `$env:USERPROFILE\Documents\Arduino\rotary_life_counter\knobby-mtg-life-counter-main\knobby`
+- **Export Binary Path**: `C:\Users\sadek\My Drive\Rotary Life Counter\rotary-life-counter.bin` *(never export to Desktop)*
+- **FQBN**:
+  ```text
+  esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=qio,PartitionScheme=custom
+  ```
+- **Always preserve** non-empty `sheets_config.h`, `ota_config.h`, and `stb_image.h` across zip extractions.
+
+### Standard PowerShell Build & Export Script
+```powershell
+$ver       = "v46"
+$zipPath   = "$env:USERPROFILE\Downloads\rotary_life_counter_${ver}.zip"
+$destRoot  = "$env:USERPROFILE\Documents\Arduino\rotary_life_counter"
+$sketchDir = "$destRoot\knobby-mtg-life-counter-main\knobby"
+$buildDir  = "$destRoot\build_${ver}"
+$outBin    = "C:\Users\sadek\My Drive\Rotary Life Counter\rotary-life-counter.bin"
+$backupDir = "$destRoot\_cfg_backup"
+
+New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+foreach ($f in @("sheets_config.h", "ota_config.h", "stb_image.h")) {
+    $p = Join-Path $sketchDir $f
+    if ((Test-Path $p) -and ((Get-Item $p).Length -gt 0)) {
+        Copy-Item $p (Join-Path $backupDir $f) -Force
+    }
+}
+
+Expand-Archive -Path $zipPath -DestinationPath $destRoot -Force
+
+foreach ($f in @("sheets_config.h", "ota_config.h", "stb_image.h")) {
+    $b = Join-Path $backupDir $f
+    if (Test-Path $b) { Copy-Item $b (Join-Path $sketchDir $f) -Force }
+}
+
+arduino-cli compile --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=qio,PartitionScheme=custom" --output-dir $buildDir $sketchDir
+if ($LASTEXITCODE -ne 0) { throw "Build failed!" }
+Copy-Item "$buildDir\knobby.ino.bin" $outBin -Force
+Write-Host "$ver exported to $outBin"
+```
+
+### Release Checklist
+1. Bump **both** `KNOBBY_FW_VERSION_NUM` and `KNOBBY_FW_VERSION` together in `knobby/knobby_ota.h`.
+2. Compile and export `rotary-life-counter.bin` to Google Drive.
+3. Upload `rotary-life-counter.bin` to GitHub Release `v<N>` on `SadekOBE/rotary-life-counter`.
+4. Update `manifest.json` on `main` (`version`, `label`, `notes`, `bin_url` pointing to `releases/download/v<N>/rotary-life-counter.bin`).
+5. If `google_sheets_sync.gs` changed: paste into **Extensions → Apps Script** → Save → **Deploy → Manage deployments → Edit → New version → Deploy** (preserves `/exec` URL).
+
+---
+
+## 6. Recent Changelog
+
+- **v46**:
+  - Replaced the placeholder sine ping in `knobby_audio.cpp` with embedded 22.05 kHz 16-bit mono PCM WAV assets (`knobby/knobby_sfx_data.h`, ~300 KB Flash, upsampled 2× to 44.1 kHz stereo on PCM5100A) with priority-aware, pop-free preemption (`SFX_PLAYER_DEATH` > gameplay SFX > `SFX_MENU_NAV`, 45 ms menu debounce, `GPIO46` mute-latch preserved).
+  - Wired all 5 SFX across both single-device and ESP-NOW matches: `15Bolt3` on damage (`apply_life_delta`, `apply_combat_damage`, `damage_apply`, and remote `net_sync_apply_state`), `5ASaveTing` on turn pass (`advance_game_turn` and remote `net_sync_apply_state`), `1BItemMenuItng` on menu dial navigation (`knob.c`) and menu item presses (`scr_st77916.h` `feedback_cb` → `knob_on_touch_click()`, plus `open_quad_menu()` / `open_player_menu()`), `02WhiteMagic` on life gain during the player's active turn, and `CDKefkaLaugh` on player death (`check_player_elimination`, `manual_eliminate_player`, 1P lethal life drop, and remote `net_sync_apply_state`).
+- **Google Sheets Sync (post-v45)**: Added `isValidMatch_()` and `cleanMatchesSheet_()` to `google_sheets_sync.gs` to remove and reject matches where `Winner` or `WinnerCommander` isn't actually in the game, preventing old devices from re-uploading one-off corrupted matches.
+- **v45**:
+  - Fixed turn-order tracking in `src/game.c` (`game_set_initial_first_player()` now called on roulette settle, Turn 1 ESP-NOW sync, and new-game resets; `elim_order_count` reset on new game/epoch).
+  - Added `T|pos|games|wins` all-time turn-order sync to `google_sheets_sync.gs` and `src/profiles.c` (plus fixed `stats_undo_current_match_win` turn-order shift).
+  - Added canonical match deduplication (`makeMatchFingerprint_()`), **Win Rate by Turn Order** table, explicit integer/percentage number formatting (fixing `%` bleed on `Wins`), and automatic `rebuildOverallSheet_()` inside `doPost()`.
+- **v44**: Fixed instant reboot crash caused by self-recursion in `art_clear_all_queues()` (`knobby_net.cpp`); moved `precache_art_t`/`precache_q` declarations above `knobby_scryfall_init()` (`knobby_scryfall.cpp`).
+- **v43**: Expanded `MAX_PRECACHE_QUEUE` from `32` to `128` in PSRAM so new devices cache all commander art in one pass; fixed Host flow (`host_setup_pending`) so Host configures players & timer before opening the room.
+- **v42**: Fixed `knobby_net_radio_down()` ESP-IDF teardown order; added `db.defaults_v3_applied` clean-sync gate (`<4` pull-only, `4` clean, `5` dirty) to stop legacy knobs from polluting `Decks` with borrowed commanders.
+- **v41**: Added ESP-NOW battery optimizations (dynamic 80/240 MHz CPU scaling, `11 dBm` ESP-NOW TX power, `45 ms` idle cap, `12 s` beacon interval, auto-wake on local turn start).
+- **v40**: Restricted **Start Match** to Host only via `NET_SYNC_MATCH_STARTED_BIT`.
+- **v39**: Added seamless 2-way deck ownership sync (`borrowed_mask` in `net_sync_commanders_t` + `Decks` tab merge).
+
+---
+
+## 7. Known Limitations & Notes
+
+- **Match Date Stamp**: The ESP32-S3 has no battery-backed RTC and plays offline over ESP-NOW, so `Matches.Date` is stamped by Google Apps Script with the sync date (`yyyy-MM-dd`). Editing `Date` manually in the Sheet is safe and does not affect `MatchID`, deduplication, or stats.
+- **Historical Turn Order**: Matches recorded before `v45` did not capture true starting turn order; only `v45+` matches (or manually backfilled `WinnerTurnOrder` cells) populate accurate `1st`–`4th` stats.
+- **New Device First-Time Setup**: Connect to Wi-Fi → tap **Sync Sheet** (pulls profiles, matches, and `Decks`, and queues up to 128 commander art downloads automatically while Wi-Fi stays up).
+
+---
+
+## 8. Agent Handoff Rules
+
+Before shipping any firmware or script change, verify:
+1. `KNOBBY_FW_VERSION_NUM` and `KNOBBY_FW_VERSION` match in `knobby/knobby_ota.h`.
+2. Only enabled LVGL Montserrat fonts (`12, 14, 16, 22, 32`) are referenced.
+3. No ESP-NOW packet struct exceeds `250` bytes.
+4. `sizeof(db)` / SPIFFS binary layout in `profiles.c` is not broken without an explicit migration path.
+5. `google_sheets_sync.gs` has balanced braces/parentheses and preserves the existing `/exec` deployment contract.
+6. Update **Section 1** and **Section 6** of this `PROJECT.md` after every release.

@@ -1,0 +1,57 @@
+#ifndef _HW_H
+#define _HW_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#include "types.h"
+
+// ---------- state ----------
+extern int brightness_percent;
+extern bool dimmed;
+extern float battery_voltage;
+extern int battery_percent;
+
+// ---------- tunable power / timing constants (shared) ----------
+// Auto-dim timeout is now configurable via NVS (see auto_dim_ms[] in knob_types.h).
+// Reducing AUTO_DIM_BRIGHTNESS below 5 further cuts backlight draw while dimmed.
+#define AUTO_DIM_BRIGHTNESS     5       /* % brightness while dimmed */
+// UNDIM_GRACE_MS suppresses input for this long after wake to avoid accidental presses.
+#define UNDIM_GRACE_MS          225     /* ms */
+#define CPU_FREQ_ACTIVE         240     /* MHz – APB bus stays 80 MHz at 80/160/240 */
+// Battery sample throttle: how often a fresh ADC measurement is allowed.
+#define BATTERY_SAMPLE_INTERVAL_MS  60000   /* ms between passive battery measurements */
+// Auto-dim check period: how often the inactivity timer fires.
+#define AUTO_DIM_CHECK_PERIOD_MS    1000    /* ms */
+#define LOW_BATTERY_VOLTAGE         3.35f   /* shutdown threshold (matches 0% curve) */
+#define LOW_BATTERY_COUNT           3       /* consecutive low readings before cutoff */
+#define LOW_BATTERY_WAKE_US         (15ULL * 1000000ULL)  /* deep sleep wake interval */
+#define LOW_BATTERY_INDICATOR_PCT   10      /* warn & show indicator at or below 10% */
+#define LOW_BATTERY_BLINK_PCT       5       /* blink the icon below this percent */
+#define BATTERY_BLINK_PERIOD_MS     500     /* low-battery icon blink cadence */
+
+// ---------- functions ----------
+void knob_hw_init(void);
+void brightness_apply(void);
+void update_battery_measurement(bool force);
+int read_battery_percent(void);
+void change_brightness(int delta);
+bool activity_kick(void);
+uint32_t hw_get_last_activity_tick(void);
+bool in_undim_grace(void);
+void knob_enter_deep_sleep(void);
+void battery_icon_register(lv_obj_t *icon);
+void battery_icon_unregister(lv_obj_t *icon);
+bool battery_is_charging(void);
+bool battery_is_full(void);
+bool battery_charge_pct_known(void);
+int battery_get_charge_eta_min(void);
+void hw_set_sleep_charge_mode(bool enable);
+bool hw_is_sleep_charge_mode(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // _HW_H

@@ -1,0 +1,20 @@
+#ifndef _UI_MP_H
+#define _UI_MP_H
+
+#include "types.h"
+
+// ---------- screens ----------
+extern lv_obj_t *screen_multiplayer;
+
+// ---------- functions ----------
+void build_multiplayer_screen(void);
+void rebuild_multiplayer_layout(int track);
+
+void refresh_multiplayer_ui(void);
+void ui_mp_refresh_life_fast(void);
+
+int mp_player_seat_rotation(int player);
+
+void select_kick_timer(void);
+
+#endif // _UI_MP_H
