@@ -1,6 +1,6 @@
 {
-  "version": 46,
-  "label": "v0.46",
+  "version": 47,
+  "label": "v47",
   "notes": "FF6 WAV sound effects on K718 (damage, turn pass, menu nav/press, turn life gain, player death) for single-device and ESP-NOW matches",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.46/rotary-life-counter.bin"
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v47/rotary-life-counter.bin"
 }
