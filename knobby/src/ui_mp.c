@@ -1,18 +1,9 @@
 #include "ui_mp.h"
 #include "net_sync.h"
-#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include "../knobby_leds.h"
-#else
-static inline void knobby_leds_update_match(int a, int b, int c, bool d, bool e, bool f, bool g) { (void)a;(void)b;(void)c;(void)d;(void)e;(void)f;(void)g; }
-#endif
 #include "ff6_theme.h"
 #include "ff6_sprites.h"
-#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include "../knobby_haptics.h"
-#else
-static inline void knobby_haptics_play(int p) { (void)p; }
-#define HAPTIC_VICTORY 6
-#endif
 #include "ui_player_menu.h"
 #include "ui_1p.h"
 #include "game.h"

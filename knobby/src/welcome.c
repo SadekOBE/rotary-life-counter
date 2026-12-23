@@ -16,18 +16,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include "../knobby_haptics.h"
 #include "../knobby_leds.h"
 #include "../knobby_ota.h"
-#else
-static inline void knobby_haptics_play(int p) { (void)p; }
-static inline void knobby_leds_off(void) {}
-static inline bool knobby_ota_update_available(void) { return false; }
-static inline void knobby_ota_get_remote_label(char *b, size_t s) { if (b && s) b[0] = '\0'; }
-#define HAPTIC_TICK 0
-#define HAPTIC_TURN_PASS 1
-#endif
 
 lv_obj_t *screen_welcome_game = NULL;
 lv_obj_t *screen_welcome_mode = NULL;

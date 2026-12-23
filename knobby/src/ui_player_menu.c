@@ -1,10 +1,5 @@
 #include "ui_player_menu.h"
-#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include "../knobby_audio.h"
-#else
-static inline void knobby_audio_play(int sfx) { (void)sfx; }
-#define SFX_MENU_NAV 2
-#endif
 #include "ff6_theme.h"
 #include "damage_log.h"
 #include "game.h"

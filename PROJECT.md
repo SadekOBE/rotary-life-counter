@@ -61,6 +61,7 @@ A **single auto-detecting ESP32-S3 binary** runs on both supported hardware revi
 | `knobby/src/welcome.c/.h`, `game_mode.c`, `settings.c` | Landing/game-select (with live battery pill)/host/join flow, player count & timer setup (`host_setup_pending`), Wi-Fi/OTA/battery/settings screens. |
 | `knobby/src/storage.c/.h`, `types.h` | NVS settings persistence and SPIFFS binary DB save/load. |
 | `knobby/lv_conf.h`, `src/fonts/` | LVGL 8.3.11 config and enabled fonts. |
+| `sim/` (`sim_main.c`, `sim_sdl2.c`, `sim_stubs.c/.h`, `Makefile`) | Dual-board (`--board k518` / `--board k718`) headless screenshot & interactive SDL2 simulator sharing the real C firmware UI, including K718 13-LED WS2812B bezel rendering, I2S audio/volume & LRA/ERM haptic simulation, USB charging, and OTA banner flags. |
 
 ---
 
@@ -109,7 +110,7 @@ A **single auto-detecting ESP32-S3 binary** runs on both supported hardware revi
 
 ### 4.4 Scryfall Art Pre-Cache & LVGL Constraints
 - `MAX_PRECACHE_QUEUE = 128` allocated in PSRAM (`knobby_scryfall.cpp`). `precache_art_t` and `precache_q` **must** remain declared above `knobby_scryfall_init()`.
-- **Enabled LVGL Montserrat Fonts (`knobby/lv_conf.h`)**: ONLY `12`, `14`, `16`, `22`, `32` (plus custom files in `knobby/src/fonts/`: bold `36/44/56/116`, regular `48`, mana icons `16`). Using any other `lv_font_montserrat_*` size (e.g., `10`, `18`, `20`, `24`) will fail to compile.
+- **Enabled LVGL Montserrat Fonts (`knobby/lv_conf.h`)**: ONLY `12`, `14`, `16`, `22`, `32` (plus custom files in `knobby/src/fonts/`: bold `36/44/56/116`, regular `48`, mana icons `16`). Using any other `lv_font_montserrat_*` size (e.g., `10`, `18`, `20`, `24`) will fail to compile. Note: custom `lv_font_montserrat_bold_56` is a numeric subset (`space, +, -, 0-9, =`) and does **not** contain `%`; use `lv_font_montserrat_32` (or `12/14/16/22`) whenever rendering `%` or text.
 - **External Libraries**: None beyond ESP32 Core `3.3.12` built-ins, already-installed libraries (`lvgl 8.3.11`, `ESP32_IO_Expander`, `ESP32_Display_Panel`, `esp-lib-utils`, `TJpg_Decoder`), and single-header `stb_image.h` (`https://raw.githubusercontent.com/nothings/stb/master/stb_image.h`).
 
 ---
@@ -174,6 +175,8 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 - **v0.48**:
   - Standardized release labeling to `v0.<N>` starting from **`v0.48`** (`KNOBBY_FW_VERSION_NUM 48`, `KNOBBY_FW_VERSION "v0.48"`), preserving monotonic integer OTA version comparison (`48 > 47`) in `manifest.json` and `knobby_ota.cpp`.
+  - Updated `sim/` (`sim/Makefile`, `sim/sim_stubs.c/.h`, `sim/sim_main.c`, `sim/sim_sdl2.c`, `sim/sim_web.c`, `sim/index.html`) for full **dual-board K518 & K718 simulation** across headless CLI, SDL2 desktop, and a mobile-friendly zero-SDL **Emscripten WebAssembly browser simulator** (`make -C sim web` → `knobby_web.js` + `knobby_web.wasm`, live K518/K718 board switcher, 13-LED WS2812B bezel glow, outer-bezel circular drag rotation, Web Audio SFX scaled by NVS volume, LRA/ERM haptic pulse feedback, battery/USB/OTA controls, and quick screen jumpers). Added `.github/workflows/sim-pages.yml` to automatically rebuild and publish the latest simulator to GitHub Pages (`https://sadekobe.github.io/rotary-life-counter/`) on every push to `main`. K718 renders the 13× WS2812B LED ring, simulates PCM5100A I2S speaker volume/SFX + ERM haptics, and displays `JC3636K718` on the OTA screen; K518 simulates plain bezel, LRA haptics, no-LED/no-speaker safe no-ops, and `JC3636K518`. Unified hardware header includes across `knobby/src/*.c` and `knobby/knob.c` so simulator builds never drift from firmware version or hardware APIs, and refreshed `ota_meta_lbl` inside `ota_refresh_ui()`.
+  - Fixed `screen_volume` percentage label (`label_volume_value` in `knobby/src/settings.c`) to use `&lv_font_montserrat_32` instead of `&lv_font_montserrat_bold_56` (which is a numeric subset lacking `%`), caught visually via the updated simulator.
   - Compiled and exported `rotary-life-counter.bin` from synced `main` (includes Game Select live battery pill, 20% default speaker volume + NVS persistence, and Settings rotary Volume dial).
 - **v47**:
   - Added a live battery status pill to the Game Select screen (`screen_welcome_game` in `knobby/src/welcome.c`), positioned cleanly below `"SELECT GAME"` and above the MTG card (`y = 64..86`, `lv_font_montserrat_12`, no overlap with the top OTA/low-battery badges). Displays battery icon + percentage (or charging/full status) with semantic colors, piggybacks on `welcome_ota_timer_cb` (zero extra timers/ADC reads beyond the 60 s throttle), and opens `screen_battery` on tap.

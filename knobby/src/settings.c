@@ -1,10 +1,5 @@
 #include "settings.h"
-#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include "../knobby_audio.h"
-#else
-static inline void knobby_audio_play(int sfx) { (void)sfx; }
-#define SFX_MENU_NAV 2
-#endif
 #if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include "../knobby_scryfall.h"
 #endif
@@ -18,26 +13,7 @@ static inline void knobby_audio_play(int sfx) { (void)sfx; }
 #include "rename.h"
 #include "game.h"
 #include "net_sync.h"
-#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include "../knobby_ota.h"
-#else
-#define KNOBBY_FW_VERSION "v35"
-static inline bool knobby_ota_start(void) { return false; }
-static inline void knobby_ota_stop(void) {}
-static inline bool knobby_ota_is_active(void) { return false; }
-static inline bool knobby_ota_has_manifest_url(void) { return false; }
-static inline void knobby_ota_check_now(void) {}
-static inline bool knobby_ota_is_checking(void) { return false; }
-static inline bool knobby_ota_update_available(void) { return false; }
-static inline bool knobby_ota_start_pull_install(void) { return false; }
-static inline bool knobby_ota_is_pull_installing(void) { return false; }
-static inline void knobby_ota_get_remote_label(char *b, size_t s) { if (b && s) b[0] = '\0'; }
-static inline void knobby_ota_get_remote_notes(char *b, size_t s) { if (b && s) b[0] = '\0'; }
-static inline int  knobby_ota_get_progress(void) { return 0; }
-static inline void knobby_ota_get_ip(char *b, size_t s) { snprintf(b, s, "127.0.0.1"); }
-static inline void knobby_ota_get_status(char *b, size_t s) { snprintf(b, s, "Sim"); }
-static inline const char *knobby_ota_get_board_name(void) { return "SIM"; }
-#endif
 #include "ui_1p.h"
 #include "ui_mp.h"
 #include "ui_player_menu.h"
@@ -700,6 +676,7 @@ static void multi_select_set(int v)
 // ---------- table sync screen ----------
 lv_obj_t *screen_table_sync = NULL;
 lv_obj_t *screen_ota_update = NULL;
+static lv_obj_t *ota_meta_lbl = NULL;
 static lv_obj_t *ota_url_lbl = NULL;
 static lv_obj_t *ota_status_lbl = NULL;
 static lv_obj_t *ota_notes_lbl = NULL;
@@ -1331,7 +1308,7 @@ void build_volume_screen(void)
     label_volume_value = lv_label_create(screen_volume);
     lv_label_set_text(label_volume_value, "20%");
     lv_obj_set_style_text_color(label_volume_value, lv_color_white(), 0);
-    lv_obj_set_style_text_font(label_volume_value, &lv_font_montserrat_bold_56, 0);
+    lv_obj_set_style_text_font(label_volume_value, &lv_font_montserrat_32, 0);
     lv_obj_align(label_volume_value, LV_ALIGN_CENTER, 0, -4);
 
     label_volume_hint = lv_label_create(screen_volume);
@@ -1536,6 +1513,11 @@ static void ota_refresh_ui(void)
         snprintf(url, sizeof(url), "Enable Wi-Fi first");
     }
 
+    if (ota_meta_lbl != NULL) {
+        char mbuf[48];
+        snprintf(mbuf, sizeof(mbuf), "Rotary Life Counter %s | %s", KNOBBY_FW_VERSION, knobby_ota_get_board_name());
+        lv_label_set_text(ota_meta_lbl, mbuf);
+    }
     if (ota_url_lbl != NULL) lv_label_set_text(ota_url_lbl, url);
     if (ota_status_lbl != NULL) lv_label_set_text(ota_status_lbl, st);
     if (ota_bar != NULL) lv_bar_set_value(ota_bar, knobby_ota_get_progress(), LV_ANIM_OFF);
@@ -1652,13 +1634,13 @@ void build_ota_screen(void)
     lv_obj_set_style_text_color(title, lv_color_hex(FF6_CYAN), 0);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 30);
 
-    lv_obj_t *meta = lv_label_create(screen_ota_update);
+    ota_meta_lbl = lv_label_create(screen_ota_update);
     char mbuf[48];
     snprintf(mbuf, sizeof(mbuf), "Rotary Life Counter %s | %s", KNOBBY_FW_VERSION, knobby_ota_get_board_name());
-    lv_label_set_text(meta, mbuf);
-    lv_obj_set_style_text_font(meta, &lv_font_montserrat_12, 0);
-    lv_obj_set_style_text_color(meta, lv_color_hex(FF6_SUBTEXT), 0);
-    lv_obj_align(meta, LV_ALIGN_TOP_MID, 0, 52);
+    lv_label_set_text(ota_meta_lbl, mbuf);
+    lv_obj_set_style_text_font(ota_meta_lbl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(ota_meta_lbl, lv_color_hex(FF6_SUBTEXT), 0);
+    lv_obj_align(ota_meta_lbl, LV_ALIGN_TOP_MID, 0, 52);
 
     ota_url_lbl = lv_label_create(screen_ota_update);
     lv_label_set_text(ota_url_lbl, "Starting...");

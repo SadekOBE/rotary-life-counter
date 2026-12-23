@@ -1,0 +1,68 @@
+name: Deploy Web Simulator to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "knobby/**"
+      - "sim/**"
+      - ".github/workflows/sim-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Emscripten
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq emscripten
+
+      - name: Fetch LVGL v8.3.11
+        run: |
+          git clone --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git /tmp/lvgl
+
+      - name: Build WebAssembly simulator
+        run: |
+          make -C sim -j$(nproc) web LVGL_PATH=/tmp/lvgl
+
+      - name: Stage static GitHub Pages bundle
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          mkdir -p _site
+          cp sim/index.html sim/knobby_web.js sim/knobby_web.wasm _site/
+          touch _site/.nojekyll
+          sed -i "s|window.__SIM_BUILD_ID = window.__SIM_BUILD_ID || '';|window.__SIM_BUILD_ID = '${SHORT_SHA}';|" _site/index.html
+          sed -i "s|src=\"knobby_web.js\"|src=\"knobby_web.js?v=${SHORT_SHA}\"|" _site/index.html
+          ls -lh _site/
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -19,7 +19,10 @@
 #include "game_mode.h"
 #include "rename.h"
 #include "mana.h"
+#include "welcome.h"
+#include "profiles.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +30,7 @@
 
 #define SCREEN_W 360
 #define SCREEN_H 360
+#define BEZEL_PAD 24
 
 /* ---- Framebuffer ---- */
 static lv_color_t framebuffer[SCREEN_W * SCREEN_H];
@@ -52,39 +56,100 @@ static void sim_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *
     lv_disp_flush_ready(drv);
 }
 
-static int save_screenshot_png(const char *filename)
+static int save_screenshot_png(const char *filename, int draw_bezel)
 {
     int ok = 1;
-    uint8_t *rgb = malloc(SCREEN_W * SCREEN_H * 3);
+    const int pad = draw_bezel ? BEZEL_PAD : 0;
+    const int out_w = SCREEN_W + pad * 2;
+    const int out_h = SCREEN_H + pad * 2;
+    uint8_t *rgb = malloc((size_t)out_w * (size_t)out_h * 3U);
     if (!rgb) { fprintf(stderr, "Failed to allocate RGB buffer\n"); return 0; }
 
     {
-        const int cx = SCREEN_W / 2;
-        const int cy = SCREEN_H / 2;
-        const int r  = SCREEN_W / 2;
-        const int r2 = r * r;
+        const int cx = out_w / 2;
+        const int cy = out_h / 2;
+        const int scr_r  = SCREEN_W / 2;
+        const int scr_r2 = scr_r * scr_r;
+        const int bez_r  = out_w / 2;
+        const int bez_r2 = bez_r * bez_r;
         int x, y;
 
-        for (y = 0; y < SCREEN_H; y++) {
-            for (x = 0; x < SCREEN_W; x++) {
-                int idx = y * SCREEN_W + x;
+        for (y = 0; y < out_h; y++) {
+            for (x = 0; x < out_w; x++) {
+                int idx = y * out_w + x;
                 int dx = x - cx;
                 int dy = y - cy;
-                if (dx * dx + dy * dy > r2) {
+                int d2 = dx * dx + dy * dy;
+                if (d2 <= scr_r2) {
+                    int sx = x - pad;
+                    int sy = y - pad;
+                    if (sx >= 0 && sx < SCREEN_W && sy >= 0 && sy < SCREEN_H) {
+                        lv_color_t c = framebuffer[sy * SCREEN_W + sx];
+                        rgb[idx * 3 + 0] = (uint8_t)((c.ch.red * 255) / 31);
+                        rgb[idx * 3 + 1] = (uint8_t)((c.ch.green * 255) / 63);
+                        rgb[idx * 3 + 2] = (uint8_t)((c.ch.blue * 255) / 31);
+                    } else {
+                        rgb[idx * 3 + 0] = 0x18;
+                        rgb[idx * 3 + 1] = 0x1A;
+                        rgb[idx * 3 + 2] = 0x20;
+                    }
+                } else if (draw_bezel && d2 <= bez_r2) {
+                    /* Metallic dark bezel ring around the 360x360 display */
+                    uint8_t shade = (d2 > (bez_r - 3) * (bez_r - 3)) ? 0x38 : 0x18;
+                    rgb[idx * 3 + 0] = shade;
+                    rgb[idx * 3 + 1] = (uint8_t)(shade + 2);
+                    rgb[idx * 3 + 2] = (uint8_t)(shade + 6);
+                } else {
                     rgb[idx * 3 + 0] = 0xE0;
                     rgb[idx * 3 + 1] = 0xE0;
                     rgb[idx * 3 + 2] = 0xE0;
-                } else {
-                    lv_color_t c = framebuffer[idx];
-                    rgb[idx * 3 + 0] = (uint8_t)((c.ch.red * 255) / 31);
-                    rgb[idx * 3 + 1] = (uint8_t)((c.ch.green * 255) / 63);
-                    rgb[idx * 3 + 2] = (uint8_t)((c.ch.blue * 255) / 31);
+                }
+            }
+        }
+
+        /* On K718 (sim_led_count > 0), render the 13 physical WS2812B LEDs around the bezel */
+        if (draw_bezel && sim_led_count > 0) {
+            const double ring_r = (double)scr_r + (double)pad * 0.5;
+            const double pi2 = 6.28318530717958647692;
+            for (int li = 0; li < sim_led_count; li++) {
+                double ang = -1.57079632679489661923 + (pi2 * (double)li) / (double)sim_led_count;
+                int lx = cx + (int)lround(cos(ang) * ring_r);
+                int ly = cy + (int)lround(sin(ang) * ring_r);
+                uint8_t lr = sim_led_rgb[li][0];
+                uint8_t lg = sim_led_rgb[li][1];
+                uint8_t lb = sim_led_rgb[li][2];
+                int lit = (lr > 0 || lg > 0 || lb > 0);
+                int rad = lit ? 9 : 4;
+                for (int oy = -rad; oy <= rad; oy++) {
+                    for (int ox = -rad; ox <= rad; ox++) {
+                        int px = lx + ox;
+                        int py = ly + oy;
+                        if (px < 0 || px >= out_w || py < 0 || py >= out_h) continue;
+                        int bdx = px - cx;
+                        int bdy = py - cy;
+                        int bd2 = bdx * bdx + bdy * bdy;
+                        if (bd2 <= scr_r2 || bd2 > bez_r2) continue;
+                        double dist = sqrt((double)(ox * ox + oy * oy));
+                        if (dist > (double)rad) continue;
+                        int pidx = (py * out_w + px) * 3;
+                        if (lit) {
+                            double a = (dist <= 3.5) ? 1.0 : (1.0 - (dist - 3.5) / ((double)rad - 3.5));
+                            if (a < 0.0) a = 0.0;
+                            rgb[pidx + 0] = (uint8_t)(rgb[pidx + 0] * (1.0 - a) + lr * a);
+                            rgb[pidx + 1] = (uint8_t)(rgb[pidx + 1] * (1.0 - a) + lg * a);
+                            rgb[pidx + 2] = (uint8_t)(rgb[pidx + 2] * (1.0 - a) + lb * a);
+                        } else if (dist <= 3.2) {
+                            rgb[pidx + 0] = 0x36;
+                            rgb[pidx + 1] = 0x3A;
+                            rgb[pidx + 2] = 0x44;
+                        }
+                    }
                 }
             }
         }
     }
 
-    if (!stbi_write_png(filename, SCREEN_W, SCREEN_H, 3, rgb, SCREEN_W * 3)) {
+    if (!stbi_write_png(filename, out_w, out_h, 3, rgb, out_w * 3)) {
         fprintf(stderr, "Failed to write %s\n", filename);
         ok = 0;
     } else {
@@ -113,24 +178,35 @@ typedef struct {
     void (*navigate)(void);
 } screen_entry_t;
 
-static void nav_main(void)       { back_to_main(); }
-static void nav_1p(void)         { nvs_set_players_to_track(1); reset_all_values(); back_to_main(); }
-static void nav_2p(void)         { nvs_set_players_to_track(2); reset_all_values(); back_to_main(); }
-static void nav_3p(void)         { nvs_set_players_to_track(3); reset_all_values(); back_to_main(); }
-static void nav_4p(void)         { nvs_set_players_to_track(4); reset_all_values(); back_to_main(); }
-static void nav_intro(void)      { lv_scr_load(screen_intro); }
-static void nav_menu(void)       { open_quad_menu(); }
-static void nav_tools(void)      { lv_scr_load(screen_tools_menu); }
-static void nav_settings_menu(void) { lv_scr_load(settings_pages[0]); }
-static void nav_brightness(void) { open_settings_screen(); }
-static void nav_battery(void)    { open_battery_screen(); }
-static void nav_rotate(void)     { open_rotate_screen(); }
-static void nav_table_sync(void) { open_table_sync_screen(); }
-static void nav_dice(void)       { open_dice_screen(); }
-static void nav_damage_log(void) { open_damage_log_screen(); }
-static void nav_game_mode(void)  { open_game_mode_menu(); }
-static void nav_custom_life(void){ open_game_mode_menu(); lv_scr_load(screen_custom_life); refresh_custom_life_ui(); }
-static void nav_select(void)     { open_select_screen(); }
+static void nav_main(void)         { match_setup_pending = false; back_to_main(); }
+static void nav_1p(void)           { match_setup_pending = false; nvs_set_players_to_track(1); reset_all_values(); back_to_main(); }
+static void nav_2p(void)           { match_setup_pending = false; nvs_set_players_to_track(2); reset_all_values(); rebuild_multiplayer_layout(2); back_to_main(); }
+static void nav_3p(void)           { match_setup_pending = false; nvs_set_players_to_track(3); reset_all_values(); rebuild_multiplayer_layout(3); back_to_main(); }
+static void nav_4p(void)           { match_setup_pending = false; nvs_set_players_to_track(4); reset_all_values(); rebuild_multiplayer_layout(4); back_to_main(); }
+static void nav_5p(void)           { match_setup_pending = false; nvs_set_num_players(5); nvs_set_players_to_track(5); reset_all_values(); rebuild_multiplayer_layout(5); back_to_main(); }
+static void nav_6p(void)           { match_setup_pending = false; nvs_set_num_players(6); nvs_set_players_to_track(6); reset_all_values(); rebuild_multiplayer_layout(6); back_to_main(); }
+static void nav_welcome_game(void) { open_welcome_game_screen(); }
+static void nav_welcome_mode(void) { open_welcome_mode_screen(); }
+static void nav_welcome_join(void) { open_welcome_join_screen(); }
+static void nav_match_setup(void)  { open_match_setup_screen(); }
+static void nav_profiles(void)     { open_profiles_menu(); }
+static void nav_stats(void)        { open_stats_screen(); }
+static void nav_intro(void)        { lv_scr_load(screen_intro); }
+static void nav_menu(void)         { open_quad_menu(); }
+static void nav_tools(void)        { lv_scr_load(screen_tools_menu); }
+static void nav_settings_menu(void){ refresh_settings_pages_ui(); lv_scr_load(settings_pages[0]); }
+static void nav_brightness(void)   { open_settings_screen(); }
+static void nav_volume(void)       { open_volume_screen(); }
+static void nav_battery(void)      { open_battery_screen(); }
+static void nav_sleep_charge(void) { open_sleep_charge_screen(); }
+static void nav_ota(void)          { open_ota_screen(); }
+static void nav_rotate(void)       { open_rotate_screen(); }
+static void nav_table_sync(void)   { open_table_sync_screen(); }
+static void nav_dice(void)         { open_dice_screen(); }
+static void nav_damage_log(void)   { open_damage_log_screen(); }
+static void nav_game_mode(void)    { open_game_mode_menu(); }
+static void nav_custom_life(void)  { open_game_mode_menu(); lv_scr_load(screen_custom_life); refresh_custom_life_ui(); }
+static void nav_select(void)       { open_select_screen(); }
 static void nav_damage(void) {
     selected_enemy = 0;
     damage_enter();
@@ -163,12 +239,23 @@ static const screen_entry_t all_screens[] = {
     {"2p",            nav_2p},
     {"3p",            nav_3p},
     {"4p",            nav_4p},
+    {"5p",            nav_5p},
+    {"6p",            nav_6p},
+    {"welcome-game",  nav_welcome_game},
+    {"welcome-mode",  nav_welcome_mode},
+    {"welcome-join",  nav_welcome_join},
+    {"match-setup",   nav_match_setup},
+    {"profiles",      nav_profiles},
+    {"stats",         nav_stats},
     {"intro",         nav_intro},
     {"menu",          nav_menu},
     {"tools",         nav_tools},
     {"settings-menu", nav_settings_menu},
     {"brightness",    nav_brightness},
+    {"volume",        nav_volume},
     {"battery",       nav_battery},
+    {"sleep-charge",  nav_sleep_charge},
+    {"ota",           nav_ota},
     {"rotate",        nav_rotate},
     {"table-sync",    nav_table_sync},
     {"dice",          nav_dice},
@@ -200,6 +287,7 @@ static int nav_dynamic_settings(const char *name)
                     name, settings_page_count);
             exit(1);
         }
+        refresh_settings_pages_ui();
         lv_scr_load(settings_pages[p - 1]);
         return 1;
     }
@@ -209,6 +297,7 @@ static int nav_dynamic_settings(const char *name)
             fprintf(stderr, "Unknown setting id: %s\n", name + 8);
             exit(1);
         }
+        refresh_settings_pages_ui();
         lv_scr_load(settings_pages[p]);
         return 1;
     }
@@ -219,6 +308,11 @@ static int nav_dynamic_settings(const char *name)
 static void print_usage(void)
 {
     printf("Usage: knobby_sim [options]\n"
+           "\nHardware target:\n"
+           "  --board <k518|k718>    Hardware revision: k518 (Waveshare JC3636K518, default)\n"
+           "                         or k718 (Guition JC3636K718C_I with 13-LED ring & I2S audio)\n"
+           "  --bezel                Include outer circular bezel ring (auto-on for k718)\n"
+           "  --verbose-hw           Print simulated hardware capability & LED/audio/haptic events\n"
            "\nScreen selection:\n"
            "  --screen <name>        Screen to capture (default: main)\n"
            "  (use generate_matrix.sh to screenshot all screens)\n"
@@ -226,25 +320,26 @@ static void print_usage(void)
            "  --output <filename>    Output filename (overrides default naming)\n"
            "\nGame state:\n"
            "  --life <p1,p2,...>     Set player life totals (default: starting-life for all)\n"
-           "  --names <p1,p2,...>    Set player names (default: P1..P8)\n"
-           "  --players <n>          Number of players in the game, 1-8 (default: 4)\n"
-           "  --track <n>            Players shown on screen, 1-4 (default: 1)\n"
+           "  --names <p1,p2,...>    Set player names (default: P1..P6)\n"
+           "  --players <n>          Number of players in the game, 1-6 (default: 4)\n"
+           "  --track <n>            Players shown on screen, 1-6 (default: 4)\n"
            "  --starting-life <n>    Starting/max life total (default: 40)\n"
            "  --selected <n>         Which player is selected, -1=none (default: -1)\n"
            "  --selected-players <csv> Players selected together, e.g. 0,2 (multi-select set)\n"
            "\nLife preview (shows pending delta before commit):\n"
            "  --preview-delta <n>    Pending life change to display (e.g. +12, -5)\n"
            "  --preview-player <n>   Which player shows the preview, -1=1p mode (default: -1)\n"
-           "\nDisplay settings:\n"
+           "\nDisplay & audio settings:\n"
            "  --color-mode <n>       0=player, 1=life (default: 0)\n"
            "  --player-colors <csv>  Per-player custom color indices, e.g. 0,5,2,13\n"
            "  --player-override <csv> Per-player override flags, e.g. 0,1,0,0\n"
-           "  --orientation <n>      0=absolute, 1=centric, 2=tabletop (default: 0)\n"
+           "  --orientation <n>      0=absolute, 1=centric, 2=tabletop (default: 2)\n"
            "  --display-rotation <n> Physical rotation: 0=0°, 1=90°, 2=180°, 3=270° (default: 0)\n"
-           "  --menu-facing <n>      0=menus fixed, 1=player menus face the acting player (default: 0)\n"
+           "  --menu-facing <n>      0=menus fixed, 1=player menus face the acting player (default: 1)\n"
            "  --brightness <n>       Brightness percent 1-100 (default: 30)\n"
-           "  --auto-dim <n>         0=OFF, 1=15s, 2=30s, 3=60s (default: 0)\n"
-           "  --deselect <n>         0=never, 1=5s, 2=15s, 3=30s (default: 0)\n"
+           "  --volume <n>           Speaker volume percent 0-100 (default: 20; K718 only)\n"
+           "  --auto-dim <n>         0=OFF, 1=15s, 2=30s, 3=60s (default: 1)\n"
+           "  --deselect <n>         0=never, 1=5s, 2=15s, 3=30s (default: 1)\n"
            "  --auto-eliminate <n>   0=OFF, 1=ON (default: 1)\n"
            "  --random-first <n>     0=OFF, 1=ON random first-player pick on reset (default: 1)\n"
            "  --multi-select <n>     0=OFF, 1=ON (default: 0)\n"
@@ -256,12 +351,14 @@ static void print_usage(void)
            "                         2=poison, 3=experience (default: 2)\n"
            "  --counter-value <n>    Committed counter value for counter-edit (default: 0)\n"
            "  --counter-delta <n>    Pending knob delta on counter-edit (default: 0)\n"
-           "  --counter-player <n>   Player for counter-edit, 0-3 (default: 0)\n"
+           "  --counter-player <n>   Player for counter-edit, 0-5 (default: 0)\n"
            "  --enemy-damage <csv>   Set commander damage per enemy row (e.g. 5,12,3)\n"
            "  --damage-delta <n>     Pending knob delta on the damage screen (default: 0)\n"
            "  --all-damage-value <n> Value for all-damage screen (default: 5)\n"
-           "  --menu-player <n>      Player index for player-menu, 0-3 (default: 0)\n"
+           "  --menu-player <n>      Player index for player-menu, 0-5 (default: 0)\n"
            "  --battery-voltage <f>  Battery voltage for battery screen (default: 4.0)\n"
+           "  --usb-charging <0|1>   Simulate USB cable connected / charging (default: 0)\n"
+           "  --ota-update <label>   Simulate available OTA update banner (e.g. v0.49)\n"
            "  --random-counters      Set all player counters to random values 0-99\n"
            "  --random-log           Populate event log with random entries\n"
            "\nMana pool:\n"
@@ -273,12 +370,13 @@ static void print_usage(void)
            "  --turn-elapsed <ms>    Elapsed game time in milliseconds\n"
            "\n  --help, -h             Show this message\n"
            "\nAvailable screens:\n"
-           "  main 1p 2p 3p 4p intro menu tools settings-menu\n"
+           "  main 1p 2p 3p 4p 5p 6p welcome-game welcome-mode welcome-join\n"
+           "  match-setup profiles stats intro menu tools settings-menu\n"
            "  settings-page<N>       Settings page N (1-based)\n"
-           "  setting:<id>           Page hosting a setting (e.g. setting:autodim)\n"
-           "  brightness battery rotate dice damage-log game-mode custom-life select\n"
-           "  damage player-menu rename all-damage counters-menu counter-edit\n"
-           "  color-menu color-picker mana\n"
+           "  setting:<id>           Page hosting a setting (e.g. setting:volume)\n"
+           "  brightness volume battery sleep-charge ota rotate table-sync dice\n"
+           "  damage-log game-mode custom-life select damage player-menu rename\n"
+           "  all-damage counters-menu counter-edit color-menu color-picker mana\n"
            "\nIntrospection:\n"
            "  --print-settings-pages Print the number of settings pages and exit\n");
 }
@@ -336,7 +434,7 @@ int main(int argc, char *argv[])
     int names_set = 0;
     int selected_val = -1;
     int selected_set = 0;
-    int selected_players_values[MAX_DISPLAY_PLAYERS] = {-1, -1, -1, -1};
+    int selected_players_values[MAX_DISPLAY_PLAYERS] = {-1, -1, -1, -1, -1, -1};
     int selected_players_set = 0;
     int preview_delta = 0;
     int preview_delta_set = 0;
@@ -358,12 +456,15 @@ int main(int argc, char *argv[])
     int all_damage_set = 0;
     int menu_player_val = 0;
     int menu_player_set = 0;
-    int player_color_values[MAX_DISPLAY_PLAYERS] = {0, 1, 2, 3};
+    int player_color_values[MAX_DISPLAY_PLAYERS] = {0, 1, 2, 3, 4, 5};
     int player_colors_set = 0;
-    int player_override_values[MAX_DISPLAY_PLAYERS] = {0, 0, 0, 0};
+    int player_override_values[MAX_DISPLAY_PLAYERS] = {0, 0, 0, 0, 0, 0};
     int player_override_set = 0;
     int brightness_val = 0;
     int brightness_set = 0;
+    int volume_val = DEFAULT_VOLUME_PERCENT;
+    int volume_set = 0;
+    int draw_bezel = 0;
     int do_random_counters = 0;
     int do_random_log = 0;
     int turn_number_val = 0;
@@ -383,7 +484,17 @@ int main(int argc, char *argv[])
     int print_settings_pages = 0;
 
     for (i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--screen") == 0 && i + 1 < argc) {
+        if (strcmp(argv[i], "--board") == 0 && i + 1 < argc) {
+            const char *bname = argv[++i];
+            if (!sim_set_board(bname)) {
+                fprintf(stderr, "Unknown board: %s (expected k518 or k718)\n", bname);
+                return 1;
+            }
+        } else if (strcmp(argv[i], "--bezel") == 0) {
+            draw_bezel = 1;
+        } else if (strcmp(argv[i], "--verbose-hw") == 0) {
+            sim_verbose_hw = true;
+        } else if (strcmp(argv[i], "--screen") == 0 && i + 1 < argc) {
             screen_name = argv[++i];
         } else if (strcmp(argv[i], "--print-settings-pages") == 0) {
             print_settings_pages = 1;
@@ -429,6 +540,10 @@ int main(int argc, char *argv[])
         } else if (strcmp(argv[i], "--brightness") == 0 && i + 1 < argc) {
             brightness_val = atoi(argv[++i]);
             brightness_set = 1;
+        } else if (strcmp(argv[i], "--volume") == 0 && i + 1 < argc) {
+            volume_val = clamp_volume(atoi(argv[++i]));
+            sim_nvs_preset_i8("volume", (int8_t)volume_val);
+            volume_set = 1;
         } else if (strcmp(argv[i], "--auto-dim") == 0 && i + 1 < argc) {
             sim_nvs_preset_i8("auto_dim", (int8_t)atoi(argv[++i]));
         } else if (strcmp(argv[i], "--deselect") == 0 && i + 1 < argc) {
@@ -469,6 +584,10 @@ int main(int argc, char *argv[])
             player_override_set = 1;
         } else if (strcmp(argv[i], "--battery-voltage") == 0 && i + 1 < argc) {
             sim_battery_voltage = (float)atof(argv[++i]);
+        } else if (strcmp(argv[i], "--usb-charging") == 0 && i + 1 < argc) {
+            sim_usb_connected = (atoi(argv[++i]) != 0);
+        } else if (strcmp(argv[i], "--ota-update") == 0 && i + 1 < argc) {
+            sim_set_ota_update(argv[++i], NULL);
         } else if (strcmp(argv[i], "--random-counters") == 0) {
             do_random_counters = 1;
         } else if (strcmp(argv[i], "--random-log") == 0) {
@@ -557,6 +676,10 @@ int main(int argc, char *argv[])
             brightness_percent = brightness_val; \
             brightness_apply(); \
         } \
+        if (volume_set) { \
+            volume_percent = volume_val; \
+            volume_apply(); \
+        } \
         if (dice_set) { \
             dice_result = dice_val; \
             refresh_dice_ui(); \
@@ -628,6 +751,7 @@ int main(int argc, char *argv[])
             for (int md = 0; md < (mana_delta_val > 0 ? mana_delta_val : -mana_delta_val); md++) \
                 change_mana_value(mana_delta_val > 0 ? 1 : -1); \
         } \
+        update_battery_measurement(true); \
         for (i = 0; i < MAX_DISPLAY_PLAYERS; i++) \
             check_player_elimination(i); \
         refresh_main_ui(); \
@@ -636,6 +760,8 @@ int main(int argc, char *argv[])
         refresh_select_ui(); \
         refresh_damage_ui(); \
         refresh_settings_ui(); \
+        refresh_volume_ui(); \
+        refresh_settings_pages_ui(); \
         refresh_battery_ui(); \
         refresh_mana_ui(); \
     } while(0)
@@ -667,12 +793,18 @@ int main(int argc, char *argv[])
         stop_player_selection_animation();
         selection_clear();
         APPLY_RAM_OVERRIDES();
+        if (lv_scr_act() == screen_welcome_game) {
+            open_welcome_game_screen();
+        }
         render_frame();
+        if (sim_board_is_k718()) {
+            draw_bezel = 1;
+        }
         if (output_filename)
             snprintf(path, sizeof(path), "%s/%s", outdir, output_filename);
         else
             snprintf(path, sizeof(path), "%s/%s.png", outdir, screen_name);
-        if (!save_screenshot_png(path))
+        if (!save_screenshot_png(path, draw_bezel))
             return 1;
     }
 

@@ -1,12 +1,17 @@
 #include "sim_stubs.h"
 #include "board_detect.h"
 #include "bidi_switch_knob.h"
+#include "knobby_leds.h"
+#include "knobby_audio.h"
+#include "knobby_haptics.h"
+#include "knobby_ota.h"
 #include "esp_err.h"
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "driver/ledc.h"
 #include "esp_random.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,15 +34,67 @@ void sim_tick_advance(uint32_t ms)
     sim_tick_ms += ms;
 }
 
-/* ---- Board detection ---- */
+/* ---- Board detection (K518 & K718) ---- */
 
 /* Pin tables come from knobby/board_pins.c (shared with firmware). */
 
 const board_pins_t *board = NULL;
+static const board_pins_t *selected_board = &board_k518;
+bool sim_verbose_hw = false;
+
+static int eq_ci(const char *a, const char *b)
+{
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return 0;
+        a++;
+        b++;
+    }
+    return (*a == '\0' && *b == '\0');
+}
+
+int sim_set_board(const char *name)
+{
+    if (name == NULL) return 0;
+    if (eq_ci(name, "k518") || eq_ci(name, "jc3636k518") || eq_ci(name, "waveshare")) {
+        selected_board = &board_k518;
+        return 1;
+    }
+    if (eq_ci(name, "k718") || eq_ci(name, "jc3636k718") || eq_ci(name, "jc3636k718c_i") || eq_ci(name, "guition")) {
+        selected_board = &board_k718;
+        return 1;
+    }
+    return 0;
+}
+
+bool sim_board_is_k718(void)
+{
+    return (board != NULL) ? (board == &board_k718) : (selected_board == &board_k718);
+}
+
+void sim_print_hw_summary(void)
+{
+    const board_pins_t *b = board ? board : selected_board;
+    printf("[SIM HW] Board=%s (%s) | Haptics=%s | LEDs=%d (GPIO%d) | Audio=%s (vol=%d%%) | Mirror=(%d,%d)\n",
+           b->name,
+           KNOBBY_FW_VERSION,
+           b->haptic_is_erm ? "DRV2605-ERM" : "DRV2605-LRA",
+           b->led_count,
+           b->led_pin,
+           (b->i2s_bck >= 0) ? "PCM5100A-I2S" : "none",
+           knobby_audio_get_volume(),
+           b->mirror_x ? 1 : 0,
+           b->mirror_y ? 1 : 0);
+}
 
 void board_detect(void)
 {
-    board = &board_k518;
+    board = selected_board ? selected_board : &board_k518;
+    knobby_haptics_init();
+    knobby_leds_init();
+    knobby_audio_init();
+    if (sim_verbose_hw) {
+        sim_print_hw_summary();
+    }
 }
 
 /* ---- In-memory NVS store ---- */
@@ -208,11 +265,13 @@ esp_err_t knob_gpio_init(uint32_t gpio_num) { (void)gpio_num; return ESP_OK; }
 esp_err_t knob_gpio_deinit(uint32_t gpio_num) { (void)gpio_num; return ESP_OK; }
 uint8_t knob_gpio_get_key_level(void *gpio_num) { (void)gpio_num; return 0; }
 
-/* ---- Battery ---- */
+/* ---- Battery & USB ---- */
 
 float sim_battery_voltage = 4.0f;
+bool  sim_usb_connected = false;
 
 float knob_read_battery_voltage(void) { return sim_battery_voltage; }
+bool  knob_usb_connected(void)        { return sim_usb_connected; }
 
 /* ---- Display ---- */
 
@@ -335,10 +394,233 @@ void sim_populate_random_log(void)
 }
 
 /* Table Sync v2 simulator stubs */
+static bool    sim_net_host = false;
+static int     sim_local_seat = -1;
+static uint8_t sim_seat_claims = 0;
+
 void net_sync_send_commanders(void) {}
 void net_sync_request_art(int seat, const char *card_name) { (void)seat; (void)card_name; }
-bool net_sync_is_host(void) { return false; }
-int  net_sync_get_local_seat(void) { return -1; }
-void net_sync_set_local_seat(int seat) { (void)seat; }
-uint8_t net_sync_get_seat_claims(void) { return 0; }
-void net_sync_merge_seat_claims(uint8_t mask) { (void)mask; }
+bool net_sync_is_host(void) { return sim_net_host; }
+int  net_sync_get_local_seat(void) { return sim_local_seat; }
+void net_sync_set_local_seat(int seat)
+{
+    if (sim_local_seat >= 0 && sim_local_seat < 6) {
+        sim_seat_claims &= (uint8_t)~(1u << sim_local_seat);
+    }
+    sim_local_seat = seat;
+    if (seat >= 0 && seat < 6) {
+        sim_seat_claims |= (uint8_t)(1u << seat);
+    }
+}
+uint8_t net_sync_get_seat_claims(void) { return sim_seat_claims; }
+void net_sync_merge_seat_claims(uint8_t mask) { sim_seat_claims |= mask; }
+
+/* ---- K718 WS2812B 13-LED Ring Simulation (safe no-op on K518) ---- */
+
+int     sim_led_count = 0;
+uint8_t sim_led_rgb[SIM_LED_MAX_COUNT][3];
+
+void knobby_leds_init(void)
+{
+    memset(sim_led_rgb, 0, sizeof(sim_led_rgb));
+    if (board != NULL && board->led_pin >= 0 && board->led_count > 0) {
+        sim_led_count = (board->led_count > SIM_LED_MAX_COUNT) ? SIM_LED_MAX_COUNT : board->led_count;
+    } else {
+        sim_led_count = 0;
+    }
+}
+
+void knobby_leds_off(void)
+{
+    if (sim_led_count <= 0) return;
+    memset(sim_led_rgb, 0, sizeof(sim_led_rgb));
+}
+
+void knobby_leds_update_match(int active_player,
+                              int local_seat,
+                              int player_count,
+                              bool roulette_active,
+                              bool roulette_linger,
+                              bool low_clock,
+                              bool in_match)
+{
+    if (sim_led_count <= 0) return;
+    memset(sim_led_rgb, 0, sizeof(sim_led_rgb));
+
+    if (!in_match || active_player < 0 || player_count <= 1) {
+        return;
+    }
+
+    uint8_t cr = 0x4F, cg = 0xD1, cb = 0xFF;
+    if (roulette_linger) {
+        cr = 0xFF; cg = 0xFF; cb = 0xFF;
+    } else if (!roulette_active && low_clock) {
+        cr = 0xFF; cg = 0x3B; cb = 0x30;
+    }
+
+    if (local_seat >= 0) {
+        if (active_player == local_seat) {
+            for (int i = 0; i < sim_led_count; i++) {
+                sim_led_rgb[i][0] = cr;
+                sim_led_rgb[i][1] = cg;
+                sim_led_rgb[i][2] = cb;
+            }
+        }
+    } else {
+        int center = (active_player * sim_led_count) / player_count;
+        for (int off = -1; off <= 1; off++) {
+            int idx = (center + off + sim_led_count) % sim_led_count;
+            sim_led_rgb[idx][0] = cr;
+            sim_led_rgb[idx][1] = cg;
+            sim_led_rgb[idx][2] = cb;
+        }
+    }
+}
+
+/* ---- K718 PCM5100A I2S Speaker Audio Simulation (safe no-op on K518) ---- */
+
+static bool sim_audio_ready = false;
+static int  sim_audio_volume = 20;
+int sim_audio_play_count = 0;
+int sim_audio_last_sfx = -1;
+
+const char *sim_audio_sfx_name(int sfx)
+{
+    switch (sfx) {
+    case SFX_TURN_PASS:    return "SFX_TURN_PASS";
+    case SFX_DAMAGE:       return "SFX_DAMAGE";
+    case SFX_MENU_NAV:     return "SFX_MENU_NAV";
+    case SFX_LIFE_GAIN:    return "SFX_LIFE_GAIN";
+    case SFX_PLAYER_DEATH: return "SFX_PLAYER_DEATH";
+    default:               return "SFX_UNKNOWN";
+    }
+}
+
+void knobby_audio_init(void)
+{
+    sim_audio_ready = (board != NULL && board->i2s_bck >= 0 && board->i2s_ws >= 0 && board->i2s_dout >= 0);
+}
+
+void knobby_audio_play(int sfx)
+{
+    if (!sim_audio_ready || sim_audio_volume <= 0) return;
+    sim_audio_play_count++;
+    sim_audio_last_sfx = sfx;
+    if (sim_verbose_hw) {
+        printf("[SIM AUDIO][%s] play %s (vol=%d%%)\n",
+               board ? board->name : "?", sim_audio_sfx_name(sfx), sim_audio_volume);
+    }
+}
+
+bool knobby_audio_is_active(void) { return false; }
+
+void knobby_audio_set_volume(int percent)
+{
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    sim_audio_volume = percent;
+    if (sim_verbose_hw) {
+        printf("[SIM AUDIO][%s] set_volume=%d%%%s\n",
+               board ? board->name : "?",
+               sim_audio_volume,
+               sim_audio_ready ? "" : " (no speaker on this board)");
+    }
+}
+
+int knobby_audio_get_volume(void)
+{
+    return sim_audio_volume;
+}
+
+/* ---- Dual-Board DRV2605 Haptics Simulation (K518=LRA, K718=ERM) ---- */
+
+int sim_haptic_count = 0;
+int sim_haptic_last_pattern = -1;
+
+const char *sim_haptic_pattern_name(int pattern)
+{
+    switch (pattern) {
+    case HAPTIC_TICK:            return "TICK";
+    case HAPTIC_TICK_FIRM:       return "TICK_FIRM";
+    case HAPTIC_TURN_PASS:       return "TURN_PASS";
+    case HAPTIC_LOW_CLOCK:       return "LOW_CLOCK";
+    case HAPTIC_HOURGLASS_BREAK: return "HOURGLASS_BREAK";
+    case HAPTIC_LETHAL_CMDR:     return "LETHAL_CMDR";
+    case HAPTIC_ELIMINATED:      return "ELIMINATED";
+    case HAPTIC_VICTORY:         return "VICTORY";
+    default:                     return "UNKNOWN";
+    }
+}
+
+void knobby_haptics_init(void) {}
+
+void knobby_haptics_play(haptic_pattern_t pattern)
+{
+    sim_haptic_count++;
+    sim_haptic_last_pattern = (int)pattern;
+    if (sim_verbose_hw) {
+        printf("[SIM HAPTIC][%s/%s] %s\n",
+               board ? board->name : "?",
+               (board && board->haptic_is_erm) ? "ERM" : "LRA",
+               sim_haptic_pattern_name((int)pattern));
+    }
+}
+
+/* ---- OTA Simulation ---- */
+
+static bool sim_ota_active = false;
+static bool sim_ota_avail = false;
+static char sim_ota_label[24] = "";
+static char sim_ota_notes[64] = "";
+
+void sim_set_ota_update(const char *label, const char *notes)
+{
+    if (label && label[0] != '\0') {
+        sim_ota_avail = true;
+        snprintf(sim_ota_label, sizeof(sim_ota_label), "%s", label);
+        snprintf(sim_ota_notes, sizeof(sim_ota_notes), "%s",
+                 (notes && notes[0]) ? notes : "Simulated OTA update");
+    } else {
+        sim_ota_avail = false;
+        sim_ota_label[0] = '\0';
+        sim_ota_notes[0] = '\0';
+    }
+}
+
+bool knobby_ota_start(void) { sim_ota_active = true; return true; }
+void knobby_ota_stop(void)  { sim_ota_active = false; }
+void knobby_ota_process(void) {}
+bool knobby_ota_is_active(void) { return sim_ota_active; }
+bool knobby_ota_has_manifest_url(void) { return true; }
+void knobby_ota_check_now(void) {}
+void knobby_ota_maybe_auto_check(void) {}
+bool knobby_ota_is_checking(void) { return false; }
+bool knobby_ota_update_available(void) { return sim_ota_avail; }
+bool knobby_ota_start_pull_install(void) { return false; }
+bool knobby_ota_is_pull_installing(void) { return false; }
+void knobby_ota_get_remote_label(char *buf, size_t buf_sz)
+{
+    if (buf && buf_sz) snprintf(buf, buf_sz, "%s", sim_ota_label);
+}
+void knobby_ota_get_remote_notes(char *buf, size_t buf_sz)
+{
+    if (buf && buf_sz) snprintf(buf, buf_sz, "%s", sim_ota_notes);
+}
+int knobby_ota_get_progress(void) { return 0; }
+void knobby_ota_get_ip(char *buf, size_t buf_sz)
+{
+    if (buf && buf_sz) snprintf(buf, buf_sz, "127.0.0.1");
+}
+void knobby_ota_get_status(char *buf, size_t buf_sz)
+{
+    if (!buf || !buf_sz) return;
+    if (sim_ota_avail) {
+        snprintf(buf, buf_sz, "Update %s available!", sim_ota_label);
+    } else {
+        snprintf(buf, buf_sz, "Up to date (" KNOBBY_FW_VERSION ")");
+    }
+}
+const char *knobby_ota_get_board_name(void)
+{
+    return (board != NULL && board->name != NULL) ? board->name : "ESP32-S3";
+}

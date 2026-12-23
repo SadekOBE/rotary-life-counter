@@ -14,12 +14,7 @@
 #include "src/profiles.h"
 #include "src/welcome.h"
 #include "knobby_haptics.h"
-#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include "knobby_audio.h"
-#else
-static inline void knobby_audio_play(int sfx) { (void)sfx; }
-#define SFX_MENU_NAV 2
-#endif
 
 // ---------- swipe state ----------
 static lv_obj_t *previous_screen = NULL;
@@ -561,11 +556,9 @@ static void handle_knob_event(knob_event_t k)
         }
     }
 
-#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
     if (dir != 0) {
         knobby_haptics_play((step == 5 || step == -5) ? HAPTIC_TICK_FIRM : HAPTIC_TICK);
     }
-#endif
 
     if (lv_scr_act() == screen_intro)
     {

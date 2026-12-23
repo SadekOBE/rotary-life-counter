@@ -1,16 +1,14 @@
 #include "intro.h"
 #include <string.h>
+#include "../knobby_haptics.h"
 
 #if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include <esp_heap_caps.h>
 #include "../knobby_intro_gif.h"
-#include "../knobby_haptics.h"
 #else
 #include <stdlib.h>
 static inline int knobby_intro_gif_frame_count(void) { return 0; }
 static inline bool knobby_intro_gif_decode(int idx, uint16_t *dst) { (void)idx; (void)dst; return false; }
-static inline void knobby_haptics_play(int p) { (void)p; }
-#define HAPTIC_TURN_PASS 1
 #define INTRO_GIF_W 240
 #define INTRO_GIF_H 240
 #endif

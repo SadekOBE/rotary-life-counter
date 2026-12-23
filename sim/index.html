@@ -1,120 +1,942 @@
 <!DOCTYPE html>
-<html lang="it">
+<html lang="en">
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Knobby MTG Life Counter - Simulator</title>
-    <style>
-        body {
-            background-color: #1a1a1a;
-            color: #eee;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            height: 100vh;
-            margin: 0;
-            overflow: hidden;
-        }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23171b24' stroke='%234fd1ff' stroke-width='3'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='13' font-family='sans-serif' fill='%23edf2f7'%3E40%3C/text%3E%3C/svg%3E">
+  <title>Rotary Life Counter — Dual-Board Interactive Simulator</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #171b24;
+      --panel-2: #1e2430;
+      --border: #2a3142;
+      --text: #edf2f7;
+      --muted: #94a3b8;
+      --accent: #4fd1ff;
+      --accent-dim: rgba(79, 209, 255, 0.16);
+      --amber: #f59e0b;
+      --green: #22c55e;
+      --red: #ef4444;
+    }
 
-        h1 {
-            margin-bottom: 20px;
-            font-weight: 300;
-            letter-spacing: 2px;
-        }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
 
-        .simulator-container {
-            position: relative;
-            width: 360px;
-            height: 360px;
-            border-radius: 50%;
-            overflow: hidden;
-            box-shadow: 0 0 50px rgba(0, 0, 0, 0.5), 0 0 20px rgba(255, 255, 255, 0.1);
-            border: 8px solid #333;
-            background: #000;
-        }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at 25% 15%, #182032 0%, var(--bg) 60%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px 12px 28px;
+      overscroll-behavior: contain;
+    }
 
-        canvas {
-            width: 100%;
-            height: 100%;
-            display: block;
-        }
+    header {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
 
-        .controls-hint {
-            margin-top: 30px;
-            font-size: 0.9em;
-            color: #888;
-            text-align: center;
-            line-height: 1.6;
-        }
+    .title-group h1 {
+      margin: 0;
+      font-size: 1.1rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
 
-        .status {
-            position: absolute;
-            bottom: 20px;
-            font-size: 0.8em;
-            opacity: 0.5;
-        }
-    </style>
+    .title-group .subtitle {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .status-pill {
+      font-size: 0.76rem;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .status-pill.ready {
+      border-color: rgba(34, 197, 94, 0.45);
+      color: #86efac;
+    }
+
+    .workspace {
+      width: 100%;
+      max-width: 960px;
+      display: grid;
+      grid-template-columns: minmax(340px, 440px) minmax(300px, 1fr);
+      gap: 22px;
+      align-items: start;
+    }
+
+    @media (max-width: 820px) {
+      .workspace {
+        grid-template-columns: 1fr;
+        justify-items: center;
+        gap: 16px;
+      }
+      .controls-panel {
+        width: 100%;
+        max-width: 460px;
+      }
+    }
+
+    /* ---- Device Column ---- */
+    .device-column {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+    }
+
+    .device-stage {
+      position: relative;
+      width: min(424px, 92vw);
+      height: min(424px, 92vw);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 28%, #2e3442 0%, #171a22 58%, #0d0f14 100%);
+      box-shadow:
+        0 20px 60px rgba(0, 0, 0, 0.65),
+        inset 0 2px 3px rgba(255, 255, 255, 0.14),
+        inset 0 -3px 8px rgba(0, 0, 0, 0.7);
+      border: 2px solid #353c4d;
+      transition: transform 60ms ease, box-shadow 120ms ease;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    .device-stage:active {
+      cursor: grabbing;
+    }
+
+    .device-stage.haptic-pulse-lra {
+      transform: scale(0.992);
+      box-shadow:
+        0 20px 60px rgba(0, 0, 0, 0.65),
+        0 0 26px rgba(79, 209, 255, 0.45),
+        inset 0 2px 3px rgba(255, 255, 255, 0.2);
+    }
+
+    .device-stage.haptic-pulse-erm {
+      transform: scale(0.988) rotate(0.4deg);
+      box-shadow:
+        0 20px 60px rgba(0, 0, 0, 0.65),
+        0 0 30px rgba(245, 158, 11, 0.45),
+        inset 0 2px 3px rgba(255, 255, 255, 0.2);
+    }
+
+    #led-ring {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .screen-bezel {
+      position: relative;
+      width: 84.9%;
+      height: 84.9%;
+      border-radius: 50%;
+      overflow: hidden;
+      background: #000;
+      box-shadow:
+        0 0 0 3px #090b0f,
+        inset 0 0 12px rgba(0, 0, 0, 0.8);
+    }
+
+    #screen {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    .knob-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      max-width: 424px;
+    }
+
+    .knob-bar.rotary-main {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .btn {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      min-height: 44px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: background 120ms, border-color 120ms, transform 60ms;
+    }
+
+    .btn:hover {
+      background: #273042;
+      border-color: #46536e;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn.primary {
+      border-color: rgba(79, 209, 255, 0.5);
+      background: var(--accent-dim);
+      color: #c9f1ff;
+    }
+
+    .btn.small {
+      padding: 7px 11px;
+      min-height: 36px;
+      font-size: 0.78rem;
+      font-weight: 500;
+    }
+
+    .hints {
+      font-size: 0.74rem;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.5;
+      max-width: 424px;
+    }
+
+    /* ---- Controls Column ---- */
+    .controls-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+
+    .card-title {
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 0 0 10px 0;
+    }
+
+    .board-toggle {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .board-btn {
+      text-align: left;
+      padding: 10px 12px;
+      min-height: 54px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: all 120ms;
+    }
+
+    .board-btn strong {
+      display: block;
+      font-size: 0.86rem;
+      margin-bottom: 2px;
+    }
+
+    .board-btn span {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .board-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-dim);
+      box-shadow: 0 0 0 1px rgba(79, 209, 255, 0.25);
+    }
+
+    .board-btn.active span {
+      color: #bae6fd;
+    }
+
+    .hw-specs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 0.74rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .spec-chip {
+      background: #10141c;
+      border: 1px solid var(--border);
+      padding: 3px 8px;
+      border-radius: 6px;
+      color: #cbd5e1;
+    }
+
+    .spec-chip.on {
+      border-color: rgba(79, 209, 255, 0.45);
+      color: var(--accent);
+    }
+
+    .control-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 7px 0;
+      font-size: 0.84rem;
+    }
+
+    .control-row + .control-row {
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    input[type="range"] {
+      width: 135px;
+      accent-color: var(--accent);
+    }
+
+    input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .screen-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .telemetry-log {
+      background: #0c0f15;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      height: 120px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.73rem;
+      line-height: 1.5;
+      color: #cbd5e1;
+    }
+
+    .log-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .log-audio { color: #7dd3fc; }
+    .log-haptic { color: #fcd34d; }
+    .log-board { color: #86efac; }
+  </style>
 </head>
 
 <body>
-    <h1>KNOBBY SIMULATOR</h1>
-
-    <div class="simulator-container">
-        <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
+  <header>
+    <div class="title-group">
+      <h1>Rotary Life Counter — Dual-Board Simulator</h1>
+      <div class="subtitle" id="build-subtitle">Real LVGL + ESP32-S3 C firmware compiled to WebAssembly</div>
     </div>
+    <div class="status-pill" id="status-pill">Loading WebAssembly…</div>
+  </header>
 
-    <div class="controls-hint">
-        <strong>Mouse:</strong> Touch/Swipe<br>
-        <strong>Wheel / Arrows:</strong> Knob Rotation<br>
-        <strong>L / R:</strong> Swipe Left/Right | <strong>U / D:</strong> Swipe Up/Down
-    </div>
+  <main class="workspace">
+    <!-- Left: Circular Hardware Simulator -->
+    <section class="device-column">
+      <div class="device-stage" id="device-stage" title="Tap/drag screen to touch, drag outer bezel ring or scroll wheel to rotate knob">
+        <canvas id="led-ring" width="424" height="424"></canvas>
+        <div class="screen-bezel">
+          <canvas id="screen" width="360" height="360" oncontextmenu="event.preventDefault()"></canvas>
+        </div>
+      </div>
 
-    <div class="status" id="status">Inizializzazione...</div>
+      <div class="knob-bar rotary-main">
+        <button class="btn primary" id="btn-knob-left" title="Rotate CCW (Left Arrow / Wheel Down / Hold to repeat)">⟲ Knob -1</button>
+        <button class="btn primary" id="btn-knob-right" title="Rotate CW (Right Arrow / Wheel Up / Hold to repeat)">Knob +1 ⟳</button>
+      </div>
 
-    <script type='text/javascript'>
-        var statusElement = document.getElementById('status');
-        var Module = {
-            preRun: [],
-            postRun: [],
-            print: (function () {
-                return function (text) {
-                    if (arguments.length > 1) text = Array.prototype.slice.call(arguments).join(' ');
-                    console.log(text);
-                };
-            })(),
-            canvas: (function () {
-                var canvas = document.getElementById('canvas');
-                canvas.addEventListener("webglcontextlost", function (e) { alert('WebGL context lost. You will need to reload the page.'); e.preventDefault(); }, false);
-                return canvas;
-            })(),
-            setStatus: function (text) {
-                if (!Module.setStatus.last) Module.setStatus.last = { time: Date.now(), text: '' };
-                if (text === Module.setStatus.last.text) return;
-                var m = text.match(/([^(]+)\((\d+(\.\d+)?)\/(\d+)\)/);
-                var now = Date.now();
-                if (m && now - Module.setStatus.last.time < 30) return; // if this is a progress update, skip it if too soon
-                Module.setStatus.last.time = now;
-                Module.setStatus.last.text = text;
-                statusElement.innerHTML = text;
-            },
-            totalDependencies: 0,
-            monitorRunDependencies: function (left) {
-                this.totalDependencies = Math.max(this.totalDependencies, left);
-                Module.setStatus(left ? 'Downloading... (' + (this.totalDependencies - left) + '/' + this.totalDependencies + ')' : 'Pronto!');
-            }
+      <div class="knob-bar">
+        <button class="btn small" id="btn-swipe-left" title="Key L">← Swipe L</button>
+        <button class="btn small" id="btn-swipe-right" title="Key R">Swipe R →</button>
+        <button class="btn small" id="btn-swipe-up" title="Key Up">↑ Swipe U</button>
+        <button class="btn small" id="btn-swipe-down" title="Key Down">↓ Swipe D</button>
+      </div>
+
+      <div class="hints">
+        <strong>Touch:</strong> Tap / swipe / long-press dial &nbsp;·&nbsp;
+        <strong>Rotary:</strong> Drag outer bezel, hold <code>-1/+1</code>, or wheel / <code>←</code><code>→</code><br>
+        <strong>Hotkeys:</strong> <code>B</code> K518/K718 &nbsp;·&nbsp; <code>C</code> USB Charging &nbsp;·&nbsp; <code>L/R/↑/↓</code> Swipes
+      </div>
+    </section>
+
+    <!-- Right: Hardware & Quick Test Controls -->
+    <aside class="controls-panel">
+      <div class="card">
+        <h2 class="card-title">Hardware Target</h2>
+        <div class="board-toggle">
+          <button class="board-btn" id="btn-board-k518" data-board="k518">
+            <strong>JC3636K518</strong>
+            <span>Waveshare · LRA · No LEDs</span>
+          </button>
+          <button class="board-btn active" id="btn-board-k718" data-board="k718">
+            <strong>JC3636K718</strong>
+            <span>Guition · 13 LEDs · Speaker</span>
+          </button>
+        </div>
+        <div class="hw-specs" id="hw-specs">
+          <span class="spec-chip" id="chip-fw">FW v0.48</span>
+          <span class="spec-chip on" id="chip-haptic">DRV2605-ERM</span>
+          <span class="spec-chip on" id="chip-leds">13× WS2812B</span>
+          <span class="spec-chip on" id="chip-audio">I2S 20%</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Power, Audio &amp; OTA Inputs</h2>
+        <div class="control-row">
+          <label for="battery-slider">Battery Level</label>
+          <div class="slider-wrap">
+            <input type="range" id="battery-slider" min="0" max="100" value="78">
+            <span id="battery-readout" style="width:38px;text-align:right;font-variant-numeric:tabular-nums;">78%</span>
+          </div>
+        </div>
+        <div class="control-row">
+          <label for="chk-charging">USB-C Cable / Charging</label>
+          <input type="checkbox" id="chk-charging">
+        </div>
+        <div class="control-row">
+          <label for="chk-ota">Simulate OTA Update (v0.49)</label>
+          <input type="checkbox" id="chk-ota">
+        </div>
+        <div class="control-row">
+          <label for="chk-sound">Browser Speaker Audio (K718 only)</label>
+          <input type="checkbox" id="chk-sound" checked>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Quick Screen Jump</h2>
+        <div class="screen-grid">
+          <button class="btn small" data-jump="0">Welcome</button>
+          <button class="btn small" data-jump="1">1P Solo</button>
+          <button class="btn small" data-jump="2">2P</button>
+          <button class="btn small" data-jump="3">4P Tabletop</button>
+          <button class="btn small" data-jump="4">6P Tabletop</button>
+          <button class="btn small" data-jump="5">Settings</button>
+          <button class="btn small" data-jump="6">Volume Dial</button>
+          <button class="btn small" data-jump="7">Battery</button>
+          <button class="btn small" data-jump="8">OTA Info</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Live Hardware Events</h2>
+        <div class="telemetry-log" id="telemetry-log">
+          <div class="log-line">Initializing WebAssembly firmware…</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const statusPill = document.getElementById('status-pill');
+    const buildSubtitle = document.getElementById('build-subtitle');
+    const screenCanvas = document.getElementById('screen');
+    const screenCtx = screenCanvas.getContext('2d');
+    const ledCanvas = document.getElementById('led-ring');
+    const ledCtx = ledCanvas.getContext('2d');
+    const deviceStage = document.getElementById('device-stage');
+    const logEl = document.getElementById('telemetry-log');
+
+    const btnK518 = document.getElementById('btn-board-k518');
+    const btnK718 = document.getElementById('btn-board-k718');
+    const chipFw = document.getElementById('chip-fw');
+    const chipHaptic = document.getElementById('chip-haptic');
+    const chipLeds = document.getElementById('chip-leds');
+    const chipAudio = document.getElementById('chip-audio');
+    const batterySlider = document.getElementById('battery-slider');
+    const batteryReadout = document.getElementById('battery-readout');
+    const chkCharging = document.getElementById('chk-charging');
+    const chkOta = document.getElementById('chk-ota');
+    const chkSound = document.getElementById('chk-sound');
+
+    /* Optional build stamp injected by GitHub Pages CI for cache-busting */
+    window.__SIM_BUILD_ID = window.__SIM_BUILD_ID || '';
+    if (window.__SIM_BUILD_ID) {
+      buildSubtitle.textContent = `Real LVGL + ESP32-S3 C firmware (WebAssembly · build ${window.__SIM_BUILD_ID})`;
+    }
+
+    let simReady = false;
+    let api = null;
+    let fbPtr = 0;
+    let ledPtr = 0;
+    let lastAudioCount = 0;
+    let lastHapticCount = 0;
+    let lastVolumeShown = -1;
+    let lastFrameTs = 0;
+    let audioCtx = null;
+    let hapticTimer = null;
+
+    function unlockAudio() {
+      if (!chkSound.checked) return;
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      } catch (_) {}
+    }
+
+    function addLog(text, cls) {
+      const div = document.createElement('div');
+      div.className = 'log-line' + (cls ? ' ' + cls : '');
+      const ts = new Date().toLocaleTimeString([], { hour12: false, minute: '2-digit', second: '2-digit' });
+      div.textContent = `[${ts}] ${text}`;
+      logEl.appendChild(div);
+      while (logEl.children.length > 60) logEl.removeChild(logEl.firstChild);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function playSynthSfx(sfxId, volumePct) {
+      if (!chkSound.checked || volumePct <= 0) return;
+      try {
+        unlockAudio();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        const gainVal = Math.max(0.01, (volumePct / 100) * 0.25);
+
+        const tone = (freq, startOff, dur, type = 'sine', endFreq = null) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now + startOff);
+          if (endFreq !== null) osc.frequency.exponentialRampToValueAtTime(endFreq, now + startOff + dur);
+          gain.gain.setValueAtTime(gainVal, now + startOff);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + startOff + dur);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + startOff);
+          osc.stop(now + startOff + dur + 0.01);
         };
-        Module.setStatus('Scaricamento in corso...');
-        window.onerror = function () {
-            Module.setStatus('Errore durante l\'esecuzione.');
-            Module.setStatus = function (text) {
-                if (text) console.error('[post-exception status] ' + text);
-            };
+
+        switch (sfxId) {
+          case 0: /* SFX_TURN_PASS */
+            tone(587.33, 0, 0.09, 'triangle');
+            tone(880.0, 0.08, 0.14, 'triangle');
+            break;
+          case 1: /* SFX_DAMAGE */
+            tone(220, 0, 0.12, 'sawtooth', 110);
+            break;
+          case 2: /* SFX_MENU_NAV */
+            tone(740, 0, 0.045, 'sine');
+            break;
+          case 3: /* SFX_LIFE_GAIN */
+            tone(523.25, 0, 0.08, 'sine');
+            tone(659.25, 0.07, 0.12, 'sine');
+            break;
+          case 4: /* SFX_PLAYER_DEATH */
+            tone(300, 0, 0.14, 'sawtooth', 180);
+            tone(180, 0.14, 0.26, 'sawtooth', 75);
+            break;
+          default:
+            tone(660, 0, 0.06, 'sine');
+        }
+      } catch (_) {}
+    }
+
+    function triggerHapticVisual(isK718) {
+      deviceStage.classList.remove('haptic-pulse-lra', 'haptic-pulse-erm');
+      void deviceStage.offsetWidth;
+      deviceStage.classList.add(isK718 ? 'haptic-pulse-erm' : 'haptic-pulse-lra');
+      clearTimeout(hapticTimer);
+      hapticTimer = setTimeout(() => {
+        deviceStage.classList.remove('haptic-pulse-lra', 'haptic-pulse-erm');
+      }, 110);
+      if (navigator.vibrate) {
+        try { navigator.vibrate(isK718 ? 16 : 10); } catch (_) {}
+      }
+    }
+
+    function updateBoardChips() {
+      if (!simReady) return;
+      const isK718 = api.getBoardIsK718() !== 0;
+      const vol = api.getVolume();
+      lastVolumeShown = vol;
+
+      btnK518.classList.toggle('active', !isK718);
+      btnK718.classList.toggle('active', isK718);
+
+      chipFw.textContent = `${api.getBoardName()} · ${api.getFwVersion()}`;
+      chipHaptic.textContent = isK718 ? 'DRV2605-ERM' : 'DRV2605-LRA';
+      chipHaptic.classList.toggle('on', true);
+
+      chipLeds.textContent = isK718 ? '13× WS2812B' : 'No LED Ring';
+      chipLeds.classList.toggle('on', isK718);
+
+      chipAudio.textContent = isK718 ? `I2S Audio ${vol}%` : 'No Speaker';
+      chipAudio.classList.toggle('on', isK718 && vol > 0);
+    }
+
+    function drawLedRing() {
+      const w = ledCanvas.width;
+      const h = ledCanvas.height;
+      const cx = w / 2;
+      const cy = h / 2;
+      ledCtx.clearRect(0, 0, w, h);
+
+      const ledCount = api.getLedCount();
+      if (ledCount <= 0) return;
+
+      const ringR = 196;
+      const heap = Module.HEAPU8;
+      for (let i = 0; i < ledCount; i++) {
+        const ang = -Math.PI / 2 + (Math.PI * 2 * i) / ledCount;
+        const lx = cx + Math.cos(ang) * ringR;
+        const ly = cy + Math.sin(ang) * ringR;
+        const r = heap[ledPtr + i * 3 + 0];
+        const g = heap[ledPtr + i * 3 + 1];
+        const b = heap[ledPtr + i * 3 + 2];
+        const lit = (r > 0 || g > 0 || b > 0);
+
+        if (lit) {
+          const grad = ledCtx.createRadialGradient(lx, ly, 1, lx, ly, 16);
+          grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 1)`);
+          grad.addColorStop(0.35, `rgba(${r}, ${g}, ${b}, 0.72)`);
+          grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+          ledCtx.fillStyle = grad;
+          ledCtx.beginPath();
+          ledCtx.arc(lx, ly, 16, 0, Math.PI * 2);
+          ledCtx.fill();
+
+          ledCtx.fillStyle = `rgb(${Math.min(255, r + 60)}, ${Math.min(255, g + 60)}, ${Math.min(255, b + 60)})`;
+          ledCtx.beginPath();
+          ledCtx.arc(lx, ly, 4.2, 0, Math.PI * 2);
+          ledCtx.fill();
+        } else {
+          ledCtx.fillStyle = '#333a49';
+          ledCtx.beginPath();
+          ledCtx.arc(lx, ly, 3.6, 0, Math.PI * 2);
+          ledCtx.fill();
+        }
+      }
+    }
+
+    function renderFrame(ts) {
+      if (!simReady) return;
+      const dt = lastFrameTs ? Math.min(50, Math.max(1, Math.round(ts - lastFrameTs))) : 16;
+      lastFrameTs = ts;
+
+      const dirty = api.step(dt);
+      if (dirty) {
+        const pixels = new Uint8ClampedArray(Module.HEAPU8.buffer, fbPtr, 360 * 360 * 4);
+        screenCtx.putImageData(new ImageData(pixels, 360, 360), 0, 0);
+      }
+      drawLedRing();
+
+      const vol = api.getVolume();
+      if (vol !== lastVolumeShown) updateBoardChips();
+
+      const ac = api.getAudioCount();
+      if (ac !== lastAudioCount) {
+        lastAudioCount = ac;
+        const sfx = api.getAudioLastSfx();
+        const name = api.getAudioSfxName(sfx);
+        addLog(`AUDIO [${api.getBoardName()}] ${name} (vol ${vol}%)`, 'log-audio');
+        playSynthSfx(sfx, vol);
+      }
+
+      const hc = api.getHapticCount();
+      if (hc !== lastHapticCount) {
+        lastHapticCount = hc;
+        const pat = api.getHapticLastPattern();
+        const name = api.getHapticPatternName(pat);
+        const isK718 = api.getBoardIsK718() !== 0;
+        addLog(`HAPTIC [${isK718 ? 'ERM' : 'LRA'}] ${name}`, 'log-haptic');
+        triggerHapticVisual(isK718);
+      }
+
+      requestAnimationFrame(renderFrame);
+    }
+
+    /* ---- Touchscreen Pointer Handling on Circular Screen ---- */
+    let pointerActive = false;
+    function mapCanvasCoords(evt) {
+      const rect = screenCanvas.getBoundingClientRect();
+      const x = Math.round(((evt.clientX - rect.left) / rect.width) * 360);
+      const y = Math.round(((evt.clientY - rect.top) / rect.height) * 360);
+      return [Math.max(0, Math.min(359, x)), Math.max(0, Math.min(359, y))];
+    }
+
+    screenCanvas.addEventListener('pointerdown', (e) => {
+      if (!simReady) return;
+      unlockAudio();
+      e.stopPropagation();
+      pointerActive = true;
+      screenCanvas.setPointerCapture(e.pointerId);
+      const [x, y] = mapCanvasCoords(e);
+      api.pointerEvent(x, y, 1);
+    });
+
+    screenCanvas.addEventListener('pointermove', (e) => {
+      if (!simReady || !pointerActive) return;
+      e.stopPropagation();
+      const [x, y] = mapCanvasCoords(e);
+      api.pointerEvent(x, y, 1);
+    });
+
+    const releasePointer = (e) => {
+      if (!simReady || !pointerActive) return;
+      e.stopPropagation();
+      pointerActive = false;
+      const [x, y] = mapCanvasCoords(e);
+      api.pointerEvent(x, y, 0);
+    };
+    screenCanvas.addEventListener('pointerup', releasePointer);
+    screenCanvas.addEventListener('pointercancel', releasePointer);
+
+    /* ---- Outer Metallic Bezel Rotary Drag (Thumb-friendly spin on phones) ---- */
+    let bezelDragActive = false;
+    let bezelLastAngle = 0;
+    let bezelAccum = 0;
+    const DETENT_RAD = 0.24; /* ~14 degrees per rotary detent */
+
+    function stageAngle(evt) {
+      const rect = deviceStage.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      return Math.atan2(evt.clientY - cy, evt.clientX - cx);
+    }
+
+    deviceStage.addEventListener('pointerdown', (e) => {
+      if (!simReady || e.target === screenCanvas) return;
+      unlockAudio();
+      bezelDragActive = true;
+      bezelLastAngle = stageAngle(e);
+      bezelAccum = 0;
+      deviceStage.setPointerCapture(e.pointerId);
+    });
+
+    deviceStage.addEventListener('pointermove', (e) => {
+      if (!simReady || !bezelDragActive) return;
+      const ang = stageAngle(e);
+      let delta = ang - bezelLastAngle;
+      if (delta > Math.PI) delta -= Math.PI * 2;
+      if (delta < -Math.PI) delta += Math.PI * 2;
+      bezelLastAngle = ang;
+      bezelAccum += delta;
+      while (bezelAccum >= DETENT_RAD) {
+        bezelAccum -= DETENT_RAD;
+        api.knobTurn(1);
+      }
+      while (bezelAccum <= -DETENT_RAD) {
+        bezelAccum += DETENT_RAD;
+        api.knobTurn(-1);
+      }
+    });
+
+    const endBezelDrag = () => { bezelDragActive = false; };
+    deviceStage.addEventListener('pointerup', endBezelDrag);
+    deviceStage.addEventListener('pointercancel', endBezelDrag);
+
+    deviceStage.addEventListener('wheel', (e) => {
+      if (!simReady) return;
+      unlockAudio();
+      e.preventDefault();
+      api.knobTurn(e.deltaY < 0 ? 1 : -1);
+    }, { passive: false });
+
+    /* ---- Hold-to-Repeat Rotary Buttons ---- */
+    function bindRotaryButton(el, dir) {
+      let holdTimeout = null;
+      let holdInterval = null;
+      const stop = () => {
+        clearTimeout(holdTimeout);
+        clearInterval(holdInterval);
+        holdTimeout = null;
+        holdInterval = null;
+      };
+      el.addEventListener('pointerdown', (e) => {
+        if (!simReady) return;
+        e.preventDefault();
+        unlockAudio();
+        api.knobTurn(dir);
+        stop();
+        holdTimeout = setTimeout(() => {
+          holdInterval = setInterval(() => simReady && api.knobTurn(dir), 95);
+        }, 320);
+      });
+      el.addEventListener('pointerup', stop);
+      el.addEventListener('pointerleave', stop);
+      el.addEventListener('pointercancel', stop);
+    }
+
+    bindRotaryButton(document.getElementById('btn-knob-left'), -1);
+    bindRotaryButton(document.getElementById('btn-knob-right'), 1);
+
+    /* ---- UI Buttons & Keyboard ---- */
+    function setBoard(isK718) {
+      if (!simReady) return;
+      unlockAudio();
+      api.setBoard(isK718 ? 1 : 0);
+      updateBoardChips();
+      addLog(`BOARD switched to ${api.getBoardName()} (${isK718 ? '13 LEDs + I2S Audio + ERM' : 'LRA Haptics only'})`, 'log-board');
+    }
+
+    btnK518.addEventListener('click', () => setBoard(false));
+    btnK718.addEventListener('click', () => setBoard(true));
+
+    document.getElementById('btn-swipe-left').addEventListener('click', () => { unlockAudio(); simReady && api.swipe(0); });
+    document.getElementById('btn-swipe-right').addEventListener('click', () => { unlockAudio(); simReady && api.swipe(1); });
+    document.getElementById('btn-swipe-up').addEventListener('click', () => { unlockAudio(); simReady && api.swipe(2); });
+    document.getElementById('btn-swipe-down').addEventListener('click', () => { unlockAudio(); simReady && api.swipe(3); });
+
+    batterySlider.addEventListener('input', () => {
+      const pct = parseInt(batterySlider.value, 10);
+      batteryReadout.textContent = pct + '%';
+      if (simReady) api.setBatteryPct(pct);
+    });
+
+    chkCharging.addEventListener('change', () => {
+      if (simReady) {
+        api.setUsbCharging(chkCharging.checked ? 1 : 0);
+        addLog(`POWER USB-C ${chkCharging.checked ? 'connected (charging)' : 'unplugged'}`, 'log-board');
+      }
+    });
+
+    chkOta.addEventListener('change', () => {
+      if (simReady) {
+        api.setOtaUpdate(chkOta.checked ? 1 : 0);
+        addLog(`OTA badge ${chkOta.checked ? 'enabled (v0.49)' : 'cleared'}`, 'log-board');
+      }
+    });
+
+    document.querySelectorAll('[data-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!simReady) return;
+        unlockAudio();
+        api.jumpScreen(parseInt(btn.dataset.jump, 10));
+      });
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (!simReady || e.target.tagName === 'INPUT') return;
+      if (e.key === 'ArrowRight') { e.preventDefault(); api.knobTurn(1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); api.knobTurn(-1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); api.swipe(2); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); api.swipe(3); }
+      else if (e.key === 'l' || e.key === 'L') api.swipe(0);
+      else if (e.key === 'r' || e.key === 'R') api.swipe(1);
+      else if (e.key === 'b' || e.key === 'B') setBoard(api.getBoardIsK718() === 0);
+      else if (e.key === 'c' || e.key === 'C') {
+        chkCharging.checked = !chkCharging.checked;
+        chkCharging.dispatchEvent(new Event('change'));
+      }
+    });
+
+    /* ---- Emscripten Module Bootstrap ---- */
+    var Module = {
+      locateFile: function (path) {
+        return window.__SIM_BUILD_ID ? (path + '?v=' + encodeURIComponent(window.__SIM_BUILD_ID)) : path;
+      },
+      onRuntimeInitialized: function () {
+        api = {
+          init: Module.cwrap('web_init', null, ['number']),
+          step: Module.cwrap('web_step', 'number', ['number']),
+          getFbPtr: Module.cwrap('web_get_fb_ptr', 'number', []),
+          pointerEvent: Module.cwrap('web_pointer_event', null, ['number', 'number', 'number']),
+          knobTurn: Module.cwrap('web_knob_turn', null, ['number']),
+          swipe: Module.cwrap('web_swipe', null, ['number']),
+          setBoard: Module.cwrap('web_set_board', null, ['number']),
+          getBoardIsK718: Module.cwrap('web_get_board_is_k718', 'number', []),
+          getBoardName: Module.cwrap('web_get_board_name', 'string', []),
+          getFwVersion: Module.cwrap('web_get_fw_version', 'string', []),
+          getLedCount: Module.cwrap('web_get_led_count', 'number', []),
+          getLedPtr: Module.cwrap('web_get_led_ptr', 'number', []),
+          setBatteryPct: Module.cwrap('web_set_battery_pct', null, ['number']),
+          setUsbCharging: Module.cwrap('web_set_usb_charging', null, ['number']),
+          setOtaUpdate: Module.cwrap('web_set_ota_update', null, ['number']),
+          getVolume: Module.cwrap('web_get_volume', 'number', []),
+          getAudioCount: Module.cwrap('web_get_audio_count', 'number', []),
+          getAudioLastSfx: Module.cwrap('web_get_audio_last_sfx', 'number', []),
+          getAudioSfxName: Module.cwrap('web_get_audio_sfx_name', 'string', ['number']),
+          getHapticCount: Module.cwrap('web_get_haptic_count', 'number', []),
+          getHapticLastPattern: Module.cwrap('web_get_haptic_last_pattern', 'number', []),
+          getHapticPatternName: Module.cwrap('web_get_haptic_pattern_name', 'string', ['number']),
+          jumpScreen: Module.cwrap('web_jump_screen', null, ['number']),
         };
-    </script>
-    <script async type="text/javascript" src="knobby_web.js"></script>
+
+        const params = new URLSearchParams(window.location.search);
+        const startK718 = (params.get('board') || 'k718').toLowerCase() !== 'k518';
+        api.init(startK718 ? 1 : 0);
+        fbPtr = api.getFbPtr();
+        ledPtr = api.getLedPtr();
+        simReady = true;
+
+        updateBoardChips();
+        statusPill.textContent = `Running · ${api.getFwVersion()}`;
+        statusPill.classList.add('ready');
+        logEl.innerHTML = '';
+        addLog(`Booted ${api.getBoardName()} (${api.getFwVersion()})`, 'log-board');
+
+        const pixels = new Uint8ClampedArray(Module.HEAPU8.buffer, fbPtr, 360 * 360 * 4);
+        screenCtx.putImageData(new ImageData(pixels, 360, 360), 0, 0);
+        drawLedRing();
+        requestAnimationFrame(renderFrame);
+      }
+    };
+  </script>
+  <script async src="knobby_web.js"></script>
 </body>
 
 </html>

@@ -68,12 +68,15 @@ node_modules/
 
 # Simulator
 sim/build/
+sim/build_web/
 sim/knobby_sim
+sim/knobby_sim_gui
 sim/knobby_sim_gui.exe
 sim/screenshots/
 sim/web_sources.txt
 sim/gen_web_sources.py
 sim/knobby_web.wasm
+knobby_profiles.dat
 
 
 # Machine-specific config (use config.local.sh.example as template)

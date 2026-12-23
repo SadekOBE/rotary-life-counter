@@ -1,25 +1,7 @@
 #include "ui_mp.h"
 #include "game.h"
-#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include "../knobby_haptics.h"
 #include "../knobby_audio.h"
-#else
-static inline void knobby_haptics_play(int p) { (void)p; }
-static inline void knobby_audio_play(int sfx) { (void)sfx; }
-#define SFX_TURN_PASS 0
-#define SFX_TURN_MINE 0
-#define SFX_DAMAGE 1
-#define SFX_MENU_NAV 2
-#define SFX_LIFE_GAIN 3
-#define SFX_PLAYER_DEATH 4
-#define HAPTIC_TICK 0
-#define HAPTIC_TURN_PASS 1
-#define HAPTIC_LOW_CLOCK 2
-#define HAPTIC_HOURGLASS_BREAK 3
-#define HAPTIC_LETHAL_CMDR 4
-#define HAPTIC_ELIMINATED 5
-#define HAPTIC_VICTORY 6
-#endif
 #include "storage.h"
 #include "damage_log.h"
 #include "esp_random.h"

@@ -1,13 +1,8 @@
 #include "hw.h"
 #include "storage.h"
 #include "net_sync.h"
-#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include "../knobby_leds.h"
 #include "../knobby_audio.h"
-#else
-static inline void knobby_leds_off(void) {}
-static inline void knobby_audio_set_volume(int p) { (void)p; }
-#endif
 #include "driver/ledc.h"
 #include "esp_sleep.h"
 
@@ -45,8 +40,8 @@ static uint32_t charge_start_tick = 0;
 static int unplug_consecutive = 0;
 static bool sleep_charge_active = false;
 
-#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 extern bool knob_usb_connected(void);
+#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 extern void knob_set_cpu_mhz(uint32_t mhz);
 #endif
 extern void wifi_set_enabled(bool enabled);
@@ -136,10 +131,7 @@ void update_battery_measurement(bool force)
     battery_sample_valid = (battery_voltage > 0.0f);
 
     if (battery_sample_valid) {
-        bool usb_now = false;
-#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
-        usb_now = knob_usb_connected();
-#endif
+        bool usb_now = knob_usb_connected();
         bool v_jump = (last_unplugged_valid &&
                        (battery_voltage - last_unplugged_voltage) >= 0.08f &&
                        battery_voltage >= 4.02f);

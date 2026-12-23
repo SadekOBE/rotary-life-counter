@@ -45,7 +45,7 @@ KNOBBY_TOP_SRCS := $(KNOBBY)/knob.c $(KNOBBY)/board_pins.c
 # Source files in src/
 KNOBBY_SRC_SRCS := $(addprefix $(KNOBBY)/src/, \
 	ui_1p.c ui_mp.c ui_player_menu.c profiles.c knobby_kb.c settings.c \
-	intro.c timer.c game.c damage_log.c \
+	welcome.c intro.c timer.c game.c damage_log.c \
 	game_mode.c rename.c dice.c hw.c storage.c mana.c)
 
 # Sim files
@@ -56,6 +56,17 @@ rwildcard = $(wildcard $1$2) $(foreach d,$(wildcard $1*),$(call rwildcard,$d/,$2
 LVGL_SRCS := $(call rwildcard,$(LVGL_PATH)/src/,*.c)
 
 FONT_SRCS := $(wildcard $(KNOBBY)/src/fonts/*.c)
+
+EMCC      ?= emcc
+WEB_BUILD := build_web
+ALL_SRCS_WEB := sim_web.c sim_stubs.c $(KNOBBY_TOP_SRCS) $(KNOBBY_SRC_SRCS) $(FONT_SRCS) $(LVGL_SRCS)
+web_obj_name = $(WEB_BUILD)/$(subst :,_COL_,$(subst /,__,$(subst ..,UP,$(1:.c=.o))))
+ALL_OBJS_WEB := $(foreach src,$(ALL_SRCS_WEB),$(call web_obj_name,$(src)))
+
+WEB_CFLAGS := -Wall -Wno-unused-function \
+              -DLV_CONF_INCLUDE_SIMPLE -DSIMULATOR=1 \
+              -I. -Iesp_stubs -I$(LVGL_PATH) -I$(LVGL_PATH)/src -I$(KNOBBY) -I$(KNOBBY)/src \
+              -O2 -MMD -MP
 
 ALL_SRCS := $(SIM_SRCS) $(KNOBBY_TOP_SRCS) $(KNOBBY_SRC_SRCS) $(FONT_SRCS) $(LVGL_SRCS)
 ALL_SRCS_GUI := sim_sdl2.c sim_stubs.c $(KNOBBY_TOP_SRCS) $(KNOBBY_SRC_SRCS) $(FONT_SRCS) $(LVGL_SRCS)
@@ -81,12 +92,14 @@ gui: $(BIN_GUI)
 $(BIN_GUI): $(ALL_OBJS_GUI)
 	$(CC) $(ALL_OBJS_GUI) -o $@ $(GUI_LDFLAGS)
 
-web:
-	$(PYTHON) gen_web_sources.py $(LVGL_PATH) $(KNOBBY)
-	$(EMCC) $(CFLAGS) -o knobby_web.js @web_sources.txt \
-		-s USE_SDL=2 -s WASM=1 \
-		-s INITIAL_MEMORY=33554432 \
-		-s EXPORTED_RUNTIME_METHODS='["ccall", "cwrap"]'
+web: knobby_web.js
+
+knobby_web.js: $(ALL_OBJS_WEB)
+	$(EMCC) $(ALL_OBJS_WEB) -o $@ \
+		-O2 -s WASM=1 \
+		-s INITIAL_MEMORY=33554432 -s ALLOW_MEMORY_GROWTH=1 \
+		-s NO_EXIT_RUNTIME=1 \
+		-s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","HEAPU8"]'
 
 screenshot: $(BIN)
 	@mkdir -p screenshots
@@ -96,12 +109,15 @@ generate-matrix: $(BIN)
 	./generate_matrix.sh
 
 clean:
-	rm -rf $(BUILD) $(BIN) $(BIN_GUI)
+	rm -rf $(BUILD) $(WEB_BUILD) $(BIN) $(BIN_GUI) knobby_web.wasm
 
 # ---- Build rules ----
 
 $(BUILD):
 	@mkdir -p $(BUILD)
+
+$(WEB_BUILD):
+	@mkdir -p $(WEB_BUILD)
 
 define compile_rule
 $(call obj_name,$(1)): $(1) | $(BUILD)
@@ -114,10 +130,16 @@ $(call obj_name,$(1)): $(1) | $(BUILD)
 	$(CC) $(GUI_CFLAGS) -c $$< -o $$@
 endef
 
+define web_compile_rule
+$(call web_obj_name,$(1)): $(1) | $(WEB_BUILD)
+	$(EMCC) $(WEB_CFLAGS) -c $$< -o $$@
+endef
+
 GUI_ONLY_SRCS := $(filter-out $(ALL_SRCS),$(ALL_SRCS_GUI))
 
 $(foreach src,$(ALL_SRCS),$(eval $(call compile_rule,$(src))))
 $(foreach src,$(GUI_ONLY_SRCS),$(eval $(call gui_compile_rule,$(src))))
+$(foreach src,$(ALL_SRCS_WEB),$(eval $(call web_compile_rule,$(src))))
 
 # Auto-generated header dependencies (-MMD)
--include $(wildcard $(BUILD)/*.d)
+-include $(wildcard $(BUILD)/*.d) $(wildcard $(WEB_BUILD)/*.d)
