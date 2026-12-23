@@ -1,6 +1,6 @@
 {
-  "version": 47,
-  "label": "v47",
-  "notes": "Live battery pill on Game Select screen, 20% default speaker volume with NVS persistence, and rotary Volume control dial with Mute toggle in Settings",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v47/rotary-life-counter.bin"
+  "version": 48,
+  "label": "v0.48",
+  "notes": "Version numbering migrated to v0.48 (includes Game Select battery pill, 20% default speaker volume, and rotary Volume control dial in Settings)",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.48/rotary-life-counter.bin"
 }

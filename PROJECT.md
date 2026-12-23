@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v47** (`KNOBBY_FW_VERSION_NUM 47`, `KNOBBY_FW_VERSION "v47"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.48** (`KNOBBY_FW_VERSION_NUM 48`, `KNOBBY_FW_VERSION "v0.48"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -127,7 +127,7 @@ A **single auto-detecting ESP32-S3 binary** runs on both supported hardware revi
 
 ### Standard PowerShell Build & Export Script
 ```powershell
-$ver       = "v47"
+$ver       = "v0.48"
 $zipPath   = "$env:USERPROFILE\Downloads\rotary_life_counter_${ver}.zip"
 $destRoot  = "$env:USERPROFILE\Documents\Arduino\rotary_life_counter"
 $sketchDir = "$destRoot\knobby-mtg-life-counter-main\knobby"
@@ -157,21 +157,24 @@ Write-Host "$ver exported to $outBin"
 ```
 
 ### Post-Change Build & Release Checklist
-Whenever firmware changes are finished:
-1. Bump **both** `KNOBBY_FW_VERSION_NUM` and `KNOBBY_FW_VERSION` together in `knobby/knobby_ota.h` to the new release version (`v<N>`).
+Whenever firmware changes are finished (release labels follow **`v0.<N>`** starting from `v0.48`, while `KNOBBY_FW_VERSION_NUM` and `manifest.json` `"version"` remain monotonic integers `<N>` for OTA comparison):
+1. Bump **both** `KNOBBY_FW_VERSION_NUM` (`<N>`) and `KNOBBY_FW_VERSION` (`"v0.<N>"`) together in `knobby/knobby_ota.h`.
 2. Compile the project with `arduino-cli` using the custom-partition FQBN:
    ```bash
    arduino-cli compile --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=qio,PartitionScheme=custom" --output-dir <build_dir> knobby
    ```
 3. Export the compiled `knobby.ino.bin` as **`rotary-life-counter.bin`** (in the repo root / export folder, and on Windows to `C:\Users\sadek\My Drive\Rotary Life Counter\rotary-life-counter.bin`; note `*.bin` is gitignored so binaries are attached to GitHub Releases rather than committed to git).
-4. Update `manifest.json` to reflect the new release version (`version`, `label`, `notes`, and `bin_url` pointing to `https://github.com/SadekOBE/rotary-life-counter/releases/download/v<N>/rotary-life-counter.bin`).
-5. Upload `rotary-life-counter.bin` to GitHub Release `v<N>` on `SadekOBE/rotary-life-counter`.
+4. Update `manifest.json` to reflect the new release version (`version`: `<N>`, `label`: `"v0.<N>"`, `notes`, and `bin_url` pointing to `https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.<N>/rotary-life-counter.bin`).
+5. Upload `rotary-life-counter.bin` to GitHub Release `v0.<N>` on `SadekOBE/rotary-life-counter`.
 6. If `google_sheets_sync.gs` changed: paste into **Extensions → Apps Script** → Save → **Deploy → Manage deployments → Edit → New version → Deploy** (preserves `/exec` URL).
 
 ---
 
 ## 6. Recent Changelog
 
+- **v0.48**:
+  - Standardized release labeling to `v0.<N>` starting from **`v0.48`** (`KNOBBY_FW_VERSION_NUM 48`, `KNOBBY_FW_VERSION "v0.48"`), preserving monotonic integer OTA version comparison (`48 > 47`) in `manifest.json` and `knobby_ota.cpp`.
+  - Compiled and exported `rotary-life-counter.bin` from synced `main` (includes Game Select live battery pill, 20% default speaker volume + NVS persistence, and Settings rotary Volume dial).
 - **v47**:
   - Added a live battery status pill to the Game Select screen (`screen_welcome_game` in `knobby/src/welcome.c`), positioned cleanly below `"SELECT GAME"` and above the MTG card (`y = 64..86`, `lv_font_montserrat_12`, no overlap with the top OTA/low-battery badges). Displays battery icon + percentage (or charging/full status) with semantic colors, piggybacks on `welcome_ota_timer_cb` (zero extra timers/ADC reads beyond the 60 s throttle), and opens `screen_battery` on tap.
   - Added `battery_return_screen` tracking in `knobby/src/settings.c` so Back from `screen_battery` (as well as Settings/OTA) returns cleanly to `screen_welcome_game` via `open_welcome_game_screen()` with timers and battery refreshed.
