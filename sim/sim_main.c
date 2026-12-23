@@ -21,6 +21,7 @@
 #include "mana.h"
 #include "welcome.h"
 #include "profiles.h"
+#include "net_sync.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -524,6 +525,14 @@ int main(int argc, char *argv[])
             sim_nvs_preset_i8("net_sync", (int8_t)atoi(argv[++i]));
         } else if (strcmp(argv[i], "--table-session") == 0 && i + 1 < argc) {
             sim_nvs_preset_u32("net_sessn", (uint32_t)strtoul(argv[++i], NULL, 10));
+        } else if (strcmp(argv[i], "--espnow-seat") == 0 && i + 1 < argc) {
+            int seat = atoi(argv[++i]);
+            if (seat >= 0 && seat < MAX_DISPLAY_PLAYERS) {
+                net_sync_start_game();
+                net_sync_set_local_seat(seat);
+            } else {
+                net_sync_leave_game();
+            }
         } else if (strcmp(argv[i], "--preview-delta") == 0 && i + 1 < argc) {
             preview_delta = atoi(argv[++i]);
             preview_delta_set = 1;

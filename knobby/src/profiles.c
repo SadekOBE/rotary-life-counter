@@ -4070,7 +4070,6 @@ static void launch_configured_match(void)
 
     knob_life_reset();
     turn_timer_reset();
-    rebuild_multiplayer_layout(setup_player_count);
 
     if (host_setup_pending) {
         host_setup_pending = false;
@@ -4079,6 +4078,7 @@ static void launch_configured_match(void)
             net_sync_set_local_seat(0);
         }
     }
+    rebuild_multiplayer_layout(setup_player_count);
     if (net_sync_status() != NET_SYNC_OFF && net_sync_is_host()) {
         net_sync_begin_game();
         net_sync_send_state();

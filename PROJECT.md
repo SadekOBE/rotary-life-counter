@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.48** (`KNOBBY_FW_VERSION_NUM 48`, `KNOBBY_FW_VERSION "v0.48"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.49** (`KNOBBY_FW_VERSION_NUM 49`, `KNOBBY_FW_VERSION "v0.49"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -173,6 +173,9 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.49**:
+  - **ESP-NOW Seat-Aligned Multiplayer Layout (`knobby/src/ui_mp.c`, `knobby/src/profiles.c`):** Rearranged ESP-NOW multiplayer tables (`mp_is_espnow_seated()`) so every player's own life total and play area sits centered upright at 6 o'clock (`0°`) facing them, with each opponent arranged clockwise and angled radially toward their physical seat position (`ORIENTATION_MODE_CENTRIC` enforced automatically across 2P–6P; single-device mode unchanged). Added a dedicated 4-player compass-wedge layout (`panels_4p_espnow`: 4 equal 90° wedges at 6 / 9 / 12 / 3 o'clock → `0° / 90° / 180° / 270°`), kept the 64×64 center Pass Turn / Menu hub unchanged, kept personal-knob menus and quick-combat popups upright (`0°`), tracked `built_local_seat` in `mp_state` for automatic layout rebuild on seat/session changes, and fixed Host startup order in `launch_configured_match()` so Host claims seat 0 before `rebuild_multiplayer_layout()`.
+  - Added ESP-NOW seat testing controls (`--espnow-seat <0..5>` in `sim/sim_main.c`, `ESP-NOW Multiplayer Seat` selector + `3P`/`5P` jumpers in `sim/sim_web.c` & `sim/index.html`).
 - **v0.48**:
   - Standardized release labeling to `v0.<N>` starting from **`v0.48`** (`KNOBBY_FW_VERSION_NUM 48`, `KNOBBY_FW_VERSION "v0.48"`), preserving monotonic integer OTA version comparison (`48 > 47`) in `manifest.json` and `knobby_ota.cpp`.
   - Updated `sim/` (`sim/Makefile`, `sim/sim_stubs.c/.h`, `sim/sim_main.c`, `sim/sim_sdl2.c`, `sim/sim_web.c`, `sim/index.html`) for full **dual-board K518 & K718 simulation** across headless CLI, SDL2 desktop, and a mobile-friendly zero-SDL **Emscripten WebAssembly browser simulator** (`make -C sim web` → `knobby_web.js` + `knobby_web.wasm`, live K518/K718 board switcher, 13-LED WS2812B bezel glow, outer-bezel circular drag rotation, Web Audio SFX scaled by NVS volume, LRA/ERM haptic pulse feedback, battery/USB/OTA controls, and quick screen jumpers). Added `.github/workflows/sim-pages.yml` to automatically rebuild and publish the latest simulator to GitHub Pages (`https://sadekobe.github.io/rotary-life-counter/`) on every push to `main`. K718 renders the 13× WS2812B LED ring, simulates PCM5100A I2S speaker volume/SFX + ERM haptics, and displays `JC3636K718` on the OTA screen; K518 simulates plain bezel, LRA haptics, no-LED/no-speaker safe no-ops, and `JC3636K518`. Unified hardware header includes across `knobby/src/*.c` and `knobby/knob.c` so simulator builds never drift from firmware version or hardware APIs, and refreshed `ota_meta_lbl` inside `ota_refresh_ui()`.

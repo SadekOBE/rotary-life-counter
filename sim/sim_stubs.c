@@ -333,6 +333,22 @@ static int64_t sim_nvs_value(const char *key)
     return (e && e->has_int) ? e->int_value : 0;
 }
 
+/* Table Sync v2 simulator state */
+static bool    sim_net_host = false;
+static int     sim_local_seat = -1;
+static uint8_t sim_seat_claims = 0;
+
+void net_sync_set_local_seat(int seat)
+{
+    if (sim_local_seat >= 0 && sim_local_seat < 6) {
+        sim_seat_claims &= (uint8_t)~(1u << sim_local_seat);
+    }
+    sim_local_seat = seat;
+    if (seat >= 0 && seat < 6) {
+        sim_seat_claims |= (uint8_t)(1u << seat);
+    }
+}
+
 void net_sync_send_state(void) {}
 void net_sync_send_names(void) {}
 void net_sync_send_reply(void) {}
@@ -341,18 +357,28 @@ int net_sync_start_game(void)
 {
     sim_nvs_preset_i8("net_sync", 1);
     sim_nvs_preset_u32("net_sessn", (esp_random() % 9999u) + 1u);
+    sim_net_host = true;
+    if (sim_local_seat < 0) {
+        net_sync_set_local_seat(0);
+    }
     return 1;
 }
 
 int net_sync_join_game(void)
 {
-    return net_sync_start_game();
+    sim_nvs_preset_i8("net_sync", 1);
+    sim_nvs_preset_u32("net_sessn", (esp_random() % 9999u) + 1u);
+    sim_net_host = false;
+    return 1;
 }
 
 void net_sync_leave_game(void)
 {
     sim_nvs_preset_i8("net_sync", 0);
     sim_nvs_preset_u32("net_sessn", 0);
+    sim_net_host = false;
+    net_sync_set_local_seat(-1);
+    sim_seat_claims = 0;
 }
 
 int net_sync_status(void)
@@ -393,25 +419,10 @@ void sim_populate_random_log(void)
     }
 }
 
-/* Table Sync v2 simulator stubs */
-static bool    sim_net_host = false;
-static int     sim_local_seat = -1;
-static uint8_t sim_seat_claims = 0;
-
 void net_sync_send_commanders(void) {}
 void net_sync_request_art(int seat, const char *card_name) { (void)seat; (void)card_name; }
 bool net_sync_is_host(void) { return sim_net_host; }
 int  net_sync_get_local_seat(void) { return sim_local_seat; }
-void net_sync_set_local_seat(int seat)
-{
-    if (sim_local_seat >= 0 && sim_local_seat < 6) {
-        sim_seat_claims &= (uint8_t)~(1u << sim_local_seat);
-    }
-    sim_local_seat = seat;
-    if (seat >= 0 && seat < 6) {
-        sim_seat_claims |= (uint8_t)(1u << seat);
-    }
-}
 uint8_t net_sync_get_seat_claims(void) { return sim_seat_claims; }
 void net_sync_merge_seat_claims(uint8_t mask) { sim_seat_claims |= mask; }
 

@@ -454,7 +454,7 @@
           <input type="checkbox" id="chk-charging">
         </div>
         <div class="control-row">
-          <label for="chk-ota">Simulate OTA Update (v0.49)</label>
+          <label for="chk-ota">Simulate OTA Update (v0.50)</label>
           <input type="checkbox" id="chk-ota">
         </div>
         <div class="control-row">
@@ -464,13 +464,28 @@
       </div>
 
       <div class="card">
+        <h2 class="card-title">ESP-NOW Multiplayer Seat</h2>
+        <div class="screen-grid" id="espnow-seat-bar">
+          <button class="btn small primary" data-seat="-1">Single Device</button>
+          <button class="btn small" data-seat="0">Seat P1</button>
+          <button class="btn small" data-seat="1">Seat P2</button>
+          <button class="btn small" data-seat="2">Seat P3</button>
+          <button class="btn small" data-seat="3">Seat P4</button>
+          <button class="btn small" data-seat="4">Seat P5</button>
+          <button class="btn small" data-seat="5">Seat P6</button>
+        </div>
+      </div>
+
+      <div class="card">
         <h2 class="card-title">Quick Screen Jump</h2>
         <div class="screen-grid">
           <button class="btn small" data-jump="0">Welcome</button>
           <button class="btn small" data-jump="1">1P Solo</button>
           <button class="btn small" data-jump="2">2P</button>
-          <button class="btn small" data-jump="3">4P Tabletop</button>
-          <button class="btn small" data-jump="4">6P Tabletop</button>
+          <button class="btn small" data-jump="9">3P</button>
+          <button class="btn small" data-jump="3">4P</button>
+          <button class="btn small" data-jump="10">5P</button>
+          <button class="btn small" data-jump="4">6P</button>
           <button class="btn small" data-jump="5">Settings</button>
           <button class="btn small" data-jump="6">Volume Dial</button>
           <button class="btn small" data-jump="7">Battery</button>
@@ -861,11 +876,31 @@
       }
     });
 
+    function updateSeatButtons() {
+      if (!simReady) return;
+      const curSeat = api.getEspnowSeat();
+      document.querySelectorAll('[data-seat]').forEach((btn) => {
+        btn.classList.toggle('primary', parseInt(btn.dataset.seat, 10) === curSeat);
+      });
+    }
+
+    document.querySelectorAll('[data-seat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!simReady) return;
+        unlockAudio();
+        const seat = parseInt(btn.dataset.seat, 10);
+        api.setEspnowSeat(seat);
+        updateSeatButtons();
+        addLog(seat >= 0 ? `ESP-NOW joined as Seat P${seat + 1}` : 'ESP-NOW off (Single-Device mode)', 'log-board');
+      });
+    });
+
     document.querySelectorAll('[data-jump]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (!simReady) return;
         unlockAudio();
         api.jumpScreen(parseInt(btn.dataset.jump, 10));
+        updateSeatButtons();
       });
     });
 
@@ -913,17 +948,26 @@
           getHapticCount: Module.cwrap('web_get_haptic_count', 'number', []),
           getHapticLastPattern: Module.cwrap('web_get_haptic_last_pattern', 'number', []),
           getHapticPatternName: Module.cwrap('web_get_haptic_pattern_name', 'string', ['number']),
+          setEspnowSeat: Module.cwrap('web_set_espnow_seat', null, ['number']),
+          getEspnowSeat: Module.cwrap('web_get_espnow_seat', 'number', []),
           jumpScreen: Module.cwrap('web_jump_screen', null, ['number']),
         };
 
         const params = new URLSearchParams(window.location.search);
         const startK718 = (params.get('board') || 'k718').toLowerCase() !== 'k518';
         api.init(startK718 ? 1 : 0);
+        if (params.has('seat')) {
+          const seatParam = parseInt(params.get('seat'), 10);
+          if (!Number.isNaN(seatParam) && seatParam >= 0 && seatParam < 6) {
+            api.setEspnowSeat(seatParam);
+          }
+        }
         fbPtr = api.getFbPtr();
         ledPtr = api.getLedPtr();
         simReady = true;
 
         updateBoardChips();
+        updateSeatButtons();
         statusPill.textContent = `Running · ${api.getFwVersion()}`;
         statusPill.classList.add('ready');
         logEl.innerHTML = '';

@@ -49,13 +49,43 @@ static bool spec_is_wedge(const mp_panel_spec_t *spec)
     return spec->wedge_start != spec->wedge_end;
 }
 
-/* Rotate panel->player mapping so the local player's claimed ESP-NOW seat
- * always appears upright in panel 0 (bottom-facing) with opponents in true
- * clockwise table order. In single-device mode (local_seat < 0), unchanged. */
-static int mp_panel_player(const mp_panel_spec_t *spec, int panel_count)
+/* True when this device is in an ESP-NOW multiplayer match with a claimed seat. */
+static bool mp_is_espnow_seated(int panel_count)
 {
     int local = net_sync_get_local_seat();
-    if (local >= 0 && panel_count > 1 && local < panel_count) {
+    return (net_sync_status() != NET_SYNC_OFF &&
+            panel_count > 1 &&
+            local >= 0 && local < panel_count);
+}
+
+/* In ESP-NOW multiplayer each player holds their own knob, so every seat slice
+ * and label orients radially around the circle with the local seat upright at
+ * 6 o'clock (ORIENTATION_MODE_CENTRIC). Single-device mode honors NVS setting. */
+static int mp_effective_orientation(int panel_count)
+{
+    if (mp_is_espnow_seated(panel_count)) {
+        return ORIENTATION_MODE_CENTRIC;
+    }
+    return nvs_get_orientation();
+}
+
+/* Radial label distance (% of WEDGE_LABEL_RADIUS) tuned per wedge player count
+ * so life/name/badges stay centered between the 64px center hub and 360px bezel. */
+static int mp_wedge_r_pct(int panel_count)
+{
+    if (panel_count >= 6) return 114;
+    if (panel_count == 5) return 110;
+    if (panel_count == 4) return 112;
+    return 93;
+}
+
+/* Rotate panel->player mapping so the local player's claimed ESP-NOW seat
+ * always appears upright at 6 o'clock (player_index 0) with opponents arranged
+ * clockwise in their true table seat positions. Unchanged in single-device mode. */
+static int mp_panel_player(const mp_panel_spec_t *spec, int panel_count)
+{
+    if (mp_is_espnow_seated(panel_count)) {
+        int local = net_sync_get_local_seat();
         return (spec->player_index + local) % panel_count;
     }
     return spec->player_index;
@@ -152,6 +182,7 @@ static struct {
     lv_coord_t center_x[MULTIPLAYER_COUNT];
     lv_coord_t center_y[MULTIPLAYER_COUNT];
     const mp_layout_spec_t *layout;
+    int built_local_seat;
 } mp_state;
 
 static lv_timer_t *select_timeout_timer = NULL;
@@ -489,6 +520,24 @@ static const mp_panel_spec_t panels_6p[] = {
     {0, 0, 360, 360, 0, 5, 5,   0,  60},
 };
 
+/* 4p ESP-NOW seat-aligned layout: four equal 90-degree wedges centered on
+   the 4 cardinal compass seats so the local player sits upright at 6 o'clock
+   (bisector 90 deg, angle 0 deg), with opponents clockwise at 9 o'clock (90 deg),
+   12 o'clock (180 deg), and 3 o'clock (270 deg). */
+static const mp_panel_spec_t panels_4p_espnow[] = {
+    {0, 0, 360, 360, 0, 0, 0,  45, 135},
+    {0, 0, 360, 360, 0, 1, 1, 135, 225},
+    {0, 0, 360, 360, 0, 2, 2, 225, 315},
+    {0, 0, 360, 360, 0, 3, 3, 315,  45},
+};
+
+static const mp_layout_spec_t layout_4p_espnow = {
+    .panel_count = 4,
+    .panels = panels_4p_espnow,
+    .angle_fn = get_wedge_orientation_angle,
+    .switch_font_by_orientation = true,
+};
+
 static const mp_layout_spec_t layout_5p = {
     .panel_count = 5,
     .panels = panels_5p,
@@ -507,7 +556,7 @@ static const mp_layout_spec_t *get_layout(int track)
 {
     if (track == 2) return &layout_2p;
     if (track == 3) return &layout_3p;
-    if (track == 4) return &layout_4p;
+    if (track == 4) return mp_is_espnow_seated(4) ? &layout_4p_espnow : &layout_4p;
     if (track == 5) return &layout_5p;
     return &layout_6p;
 }
@@ -516,8 +565,8 @@ static const mp_layout_spec_t *get_layout(int track)
    0 or 2) so menus can face them via the hardware rotation. Exact for
    tabletop (only 0/180 there); centric's diagonal seats flip like tabletop
    — top-half seats 180, bottom-half upright — since sideways (90/270)
-   menus read as weird rather than helpful. 0 in absolute mode,
-   single-player, or for a player without a panel. */
+   menus read as weird rather than helpful. Always 0 in ESP-NOW seated mode
+   (personal knob facing local player), absolute mode, or single-player. */
 int mp_player_seat_rotation(int player)
 {
     int track = nvs_get_players_to_track();
@@ -525,7 +574,7 @@ int mp_player_seat_rotation(int player)
     const mp_layout_spec_t *layout;
     int i;
 
-    if (track < 2 || mode == ORIENTATION_MODE_ABSOLUTE) return 0;
+    if (track < 2 || mp_is_espnow_seated(track) || mode == ORIENTATION_MODE_ABSOLUTE) return 0;
     layout = get_layout(track);
     for (i = 0; i < layout->panel_count; i++) {
         if (mp_panel_player(&layout->panels[i], layout->panel_count) == player) {
@@ -656,7 +705,7 @@ static void event_skull_overlay_paint(lv_event_t *e)
     if (!player_eliminated[p]) return;
 
     lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
-    int16_t ang = layout->angle_fn(nvs_get_orientation(), idx);
+    int16_t ang = layout->angle_fn(mp_effective_orientation(layout->panel_count), idx);
     lv_coord_t cx = mp_state.center_x[idx];
     lv_coord_t cy = mp_state.center_y[idx];
     int sc = (layout->panel_count >= 5) ? 75 : (layout->panel_count == 2 ? 120 : 100);
@@ -824,7 +873,16 @@ void refresh_multiplayer_ui(void)
     int i;
 
     if (layout == NULL) return;
-    orientation_mode = nvs_get_orientation();
+    {
+        int track = layout->panel_count;
+        const mp_layout_spec_t *want_layout = get_layout(track);
+        int want_local = mp_is_espnow_seated(track) ? net_sync_get_local_seat() : -1;
+        if (layout != want_layout || mp_state.built_local_seat != want_local) {
+            rebuild_multiplayer_layout(track);
+            return;
+        }
+    }
+    orientation_mode = mp_effective_orientation(layout->panel_count);
 
     bool is_crowded = (layout->panel_count > 4);
 
@@ -843,7 +901,7 @@ void refresh_multiplayer_ui(void)
 
         if (spec_is_wedge(spec)) {
             /* Wedge panels are full-screen: anchor on wedge bisector tuned for zero clipping */
-            int r_pct = is_crowded ? ((layout->panel_count >= 6) ? 114 : 110) : 93;
+            int r_pct = mp_wedge_r_pct(layout->panel_count);
             bx = (lv_coord_t)((wedge_geom[i].label_dx * r_pct) / 100);
             by = (lv_coord_t)((wedge_geom[i].label_dy * r_pct) / 100);
         } else if (layout->panel_count == 4) {
@@ -856,14 +914,14 @@ void refresh_multiplayer_ui(void)
         }
 
         text_color = refresh_mp_panel(panel, life_lbl, name_lbl,
-                                      p, (net_sync_get_local_seat() >= 0 ? p : spec->color_index));
+                                      p, (mp_is_espnow_seated(layout->panel_count) ? p : spec->color_index));
 
         /* Scryfall Commander Art-Crop Background Image (dirty-tracked to avoid costly full-screen redraws) */
         if (mp_state.art_imgs[i] != NULL) {
             if (player_art_img_ready[p] && !player_eliminated[p]) {
                 uint16_t art_zoom = 256;
                 if (spec_is_wedge(spec)) {
-                    art_zoom = is_crowded ? 280 : 380;
+                    art_zoom = is_crowded ? 280 : (layout->panel_count == 4 ? 350 : 380);
                 } else {
                     uint32_t zx = ((uint32_t)spec->w * 256U) / 180U + 16U;
                     uint32_t zy = ((uint32_t)spec->h * 256U) / 132U + 16U;
@@ -1913,7 +1971,8 @@ static void open_quick_combat_menu(int attacker, int defender)
     refresh_quick_combat_ui();
     {
         int16_t ang = 0;
-        if (mp_state.layout != NULL && mp_state.layout->angle_fn != NULL) {
+        if (mp_state.layout != NULL && mp_state.layout->angle_fn != NULL &&
+            !mp_is_espnow_seated(mp_state.layout->panel_count)) {
             int orient = nvs_get_orientation();
             for (int k = 0; k < mp_state.layout->panel_count; k++) {
                 if (mp_panel_player(&mp_state.layout->panels[k], mp_state.layout->panel_count) == attacker) {
@@ -2827,7 +2886,7 @@ void ui_mp_start_monarch_draw_anim(int player)
     if (found < 0) return;
 
     monarch_draw_panel = found;
-    monarch_draw_angle = layout->angle_fn(nvs_get_orientation(), found);
+    monarch_draw_angle = layout->angle_fn(mp_effective_orientation(layout->panel_count), found);
 
     /* Center animation in the Monarch's player area, clamped gently inward for circular bezel */
     {
@@ -2939,7 +2998,7 @@ void ui_mp_start_hourglass_break_anim(int player)
     }
     if (found < 0) return;
 
-    hg_break_angle = layout->angle_fn(nvs_get_orientation(), found);
+    hg_break_angle = layout->angle_fn(mp_effective_orientation(layout->panel_count), found);
     hg_break_cx = mp_state.center_x[found];
     hg_break_cy = mp_state.center_y[found];
     hg_break_frame = hg_break_total_frames;
@@ -2986,6 +3045,7 @@ void rebuild_multiplayer_layout(int track)
     lv_obj_clean(screen_multiplayer);
     memset(&mp_state, 0, sizeof(mp_state));
     mp_state.layout = layout;
+    mp_state.built_local_seat = mp_is_espnow_seated(layout->panel_count) ? net_sync_get_local_seat() : -1;
 
     if (layout->panel_count > 0 && spec_is_wedge(&layout->panels[0])) {
         wedge_compute_geometry(layout->panels, layout->panel_count);
@@ -3034,8 +3094,9 @@ void rebuild_multiplayer_layout(int track)
         mp_state.panels[i] = panel;
 
         if (spec_is_wedge(spec)) {
-            mp_state.center_x[i] = WEDGE_CX + wedge_geom[i].label_dx;
-            mp_state.center_y[i] = WEDGE_CY + wedge_geom[i].label_dy;
+            int r_pct = mp_wedge_r_pct(layout->panel_count);
+            mp_state.center_x[i] = WEDGE_CX + (lv_coord_t)((wedge_geom[i].label_dx * r_pct) / 100);
+            mp_state.center_y[i] = WEDGE_CY + (lv_coord_t)((wedge_geom[i].label_dy * r_pct) / 100);
         } else {
             mp_state.center_x[i] = spec->x + (spec->w / 2);
             mp_state.center_y[i] = spec->y + (spec->h / 2);

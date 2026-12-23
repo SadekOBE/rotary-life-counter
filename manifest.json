@@ -1,6 +1,6 @@
 {
-  "version": 48,
-  "label": "v0.48",
-  "notes": "Version numbering migrated to v0.48 (includes Game Select battery pill, 20% default speaker volume, and rotary Volume control dial in Settings)",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.48/rotary-life-counter.bin"
+  "version": 49,
+  "label": "v0.49",
+  "notes": "ESP-NOW seat-aligned multiplayer layouts (your seat upright at 6 o'clock, opponents angled radially by table seat; 4P compass wedges; menus upright on personal knob) + Volume dial % glyph fix",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.49/rotary-life-counter.bin"
 }

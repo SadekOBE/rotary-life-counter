@@ -14,6 +14,7 @@
 #include "welcome.h"
 #include "settings.h"
 #include "profiles.h"
+#include "net_sync.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -252,7 +253,7 @@ EMSCRIPTEN_KEEPALIVE
 void web_set_ota_update(int enabled)
 {
     if (enabled) {
-        sim_set_ota_update("v0.49", "Simulated OTA update available");
+        sim_set_ota_update("v0.50", "Simulated OTA update available");
     } else {
         sim_set_ota_update(NULL, NULL);
     }
@@ -307,6 +308,35 @@ const char *web_get_haptic_pattern_name(int pattern)
 }
 
 EMSCRIPTEN_KEEPALIVE
+void web_set_espnow_seat(int seat)
+{
+    int track = nvs_get_players_to_track();
+    if (seat >= 0 && seat < MAX_DISPLAY_PLAYERS) {
+        if (net_sync_status() == NET_SYNC_OFF) {
+            net_sync_start_game();
+        }
+        net_sync_set_local_seat(seat);
+    } else {
+        net_sync_leave_game();
+    }
+    if (track >= 2 && track <= MAX_DISPLAY_PLAYERS) {
+        rebuild_multiplayer_layout(track);
+    }
+    if (lv_scr_act() == screen_multiplayer) {
+        refresh_multiplayer_ui();
+    }
+    lv_timer_handler();
+    lv_refr_now(NULL);
+}
+
+EMSCRIPTEN_KEEPALIVE
+int web_get_espnow_seat(void)
+{
+    if (net_sync_status() == NET_SYNC_OFF) return -1;
+    return net_sync_get_local_seat();
+}
+
+EMSCRIPTEN_KEEPALIVE
 void web_jump_screen(int screen_id)
 {
     switch (screen_id) {
@@ -321,6 +351,7 @@ void web_jump_screen(int screen_id)
         break;
     case 2:
         match_setup_pending = false;
+        nvs_set_num_players(2);
         nvs_set_players_to_track(2);
         reset_all_values();
         rebuild_multiplayer_layout(2);
@@ -328,6 +359,7 @@ void web_jump_screen(int screen_id)
         break;
     case 3:
         match_setup_pending = false;
+        nvs_set_num_players(4);
         nvs_set_players_to_track(4);
         reset_all_values();
         rebuild_multiplayer_layout(4);
@@ -353,6 +385,22 @@ void web_jump_screen(int screen_id)
         break;
     case 8:
         open_ota_screen();
+        break;
+    case 9:
+        match_setup_pending = false;
+        nvs_set_num_players(3);
+        nvs_set_players_to_track(3);
+        reset_all_values();
+        rebuild_multiplayer_layout(3);
+        back_to_main();
+        break;
+    case 10:
+        match_setup_pending = false;
+        nvs_set_num_players(5);
+        nvs_set_players_to_track(5);
+        reset_all_values();
+        rebuild_multiplayer_layout(5);
+        back_to_main();
         break;
     default:
         break;
