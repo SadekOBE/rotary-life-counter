@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.49** (`KNOBBY_FW_VERSION_NUM 49`, `KNOBBY_FW_VERSION "v0.49"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.50** (`KNOBBY_FW_VERSION_NUM 50`, `KNOBBY_FW_VERSION "v0.50"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -173,6 +173,8 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.50**:
+  - **ESP-NOW Rectangular Commander Table Perspective (`knobby/src/ui_mp.c`):** Switched ESP-NOW multiplayer from radial wedges to a true tabletop perspective where **every life total, name, and badge stays upright (`0°`, `ORIENTATION_MODE_ABSOLUTE`)** facing the player holding the knob, and the table rotates `0°` or `180°` so your side is always on the bottom with left/right/across/diagonal opponents matching real seats (4P 2×2 quadrants: `P1=BL`/`P4=BR` at `0°`, `P3=BL`/`P2=BR` flipped `180°`; 6P 3-on-3: bottom 3 at `0°`, top 3 flipped `180°`; 2P/3P/5P: local seat at bottom). Added `(YOU)` label on the local player's seat (`YOU` on 5P/6P) while keeping the 64×64 center Pass Turn / Menu hub and single-device layouts unchanged.
 - **v0.49**:
   - **ESP-NOW Seat-Aligned Multiplayer Layout (`knobby/src/ui_mp.c`, `knobby/src/profiles.c`):** Rearranged ESP-NOW multiplayer tables (`mp_is_espnow_seated()`) so every player's own life total and play area sits centered upright at 6 o'clock (`0°`) facing them, with each opponent arranged clockwise and angled radially toward their physical seat position (`ORIENTATION_MODE_CENTRIC` enforced automatically across 2P–6P; single-device mode unchanged). Added a dedicated 4-player compass-wedge layout (`panels_4p_espnow`: 4 equal 90° wedges at 6 / 9 / 12 / 3 o'clock → `0° / 90° / 180° / 270°`), kept the 64×64 center Pass Turn / Menu hub unchanged, kept personal-knob menus and quick-combat popups upright (`0°`), tracked `built_local_seat` in `mp_state` for automatic layout rebuild on seat/session changes, and fixed Host startup order in `launch_configured_match()` so Host claims seat 0 before `rebuild_multiplayer_layout()`.
   - Added ESP-NOW seat testing controls (`--espnow-seat <0..5>` in `sim/sim_main.c`, `ESP-NOW Multiplayer Seat` selector + `3P`/`5P` jumpers in `sim/sim_web.c` & `sim/index.html`).

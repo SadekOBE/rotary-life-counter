@@ -253,7 +253,7 @@ EMSCRIPTEN_KEEPALIVE
 void web_set_ota_update(int enabled)
 {
     if (enabled) {
-        sim_set_ota_update("v0.50", "Simulated OTA update available");
+        sim_set_ota_update("v0.51", "Simulated OTA update available");
     } else {
         sim_set_ota_update(NULL, NULL);
     }

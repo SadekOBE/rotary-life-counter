@@ -58,13 +58,14 @@ static bool mp_is_espnow_seated(int panel_count)
             local >= 0 && local < panel_count);
 }
 
-/* In ESP-NOW multiplayer each player holds their own knob, so every seat slice
- * and label orients radially around the circle with the local seat upright at
- * 6 o'clock (ORIENTATION_MODE_CENTRIC). Single-device mode honors NVS setting. */
+/* In ESP-NOW multiplayer each player holds their own personal knob, so every
+ * life total, name, and badge stays upright (0 deg, ORIENTATION_MODE_ABSOLUTE)
+ * facing the holder for instant readability and targeting. Single-device mode
+ * honors the NVS orientation setting. */
 static int mp_effective_orientation(int panel_count)
 {
     if (mp_is_espnow_seated(panel_count)) {
-        return ORIENTATION_MODE_CENTRIC;
+        return ORIENTATION_MODE_ABSOLUTE;
     }
     return nvs_get_orientation();
 }
@@ -75,17 +76,31 @@ static int mp_wedge_r_pct(int panel_count)
 {
     if (panel_count >= 6) return 114;
     if (panel_count == 5) return 110;
-    if (panel_count == 4) return 112;
     return 93;
 }
 
-/* Rotate panel->player mapping so the local player's claimed ESP-NOW seat
- * always appears upright at 6 o'clock (player_index 0) with opponents arranged
- * clockwise in their true table seat positions. Unchanged in single-device mode. */
+/* Rotate panel->player mapping to match each player's real-world tabletop seat
+ * perspective in ESP-NOW multiplayer:
+ *   - 4P (2x2 rectangular Commander table): bottom side (seats 0, 3) sees 0°
+ *     (P1=BL, P2=TL, P3=TR, P4=BR); top side (seats 1, 2) flips the table 180°
+ *     (P3=BL, P4=TL, P1=TR, P2=BR) so your side is always on the bottom and
+ *     left/right/across/diagonal opponents match the physical table.
+ *   - 6P (3-on-3 rectangular table): bottom side (seats 0, 1, 5) sees 0°;
+ *     top side (seats 2, 3, 4) flips the table 180° (shift = 3).
+ *   - 2P / 3P / 5P (symmetric tables): rotates local seat to bottom (6 o'clock).
+ * Unchanged in single-device mode. */
 static int mp_panel_player(const mp_panel_spec_t *spec, int panel_count)
 {
     if (mp_is_espnow_seated(panel_count)) {
         int local = net_sync_get_local_seat();
+        if (panel_count == 4) {
+            int shift = (local == 1 || local == 2) ? 2 : 0;
+            return (spec->player_index + shift) % 4;
+        }
+        if (panel_count == 6) {
+            int shift = (local >= 2 && local <= 4) ? 3 : 0;
+            return (spec->player_index + shift) % 6;
+        }
         return (spec->player_index + local) % panel_count;
     }
     return spec->player_index;
@@ -520,24 +535,6 @@ static const mp_panel_spec_t panels_6p[] = {
     {0, 0, 360, 360, 0, 5, 5,   0,  60},
 };
 
-/* 4p ESP-NOW seat-aligned layout: four equal 90-degree wedges centered on
-   the 4 cardinal compass seats so the local player sits upright at 6 o'clock
-   (bisector 90 deg, angle 0 deg), with opponents clockwise at 9 o'clock (90 deg),
-   12 o'clock (180 deg), and 3 o'clock (270 deg). */
-static const mp_panel_spec_t panels_4p_espnow[] = {
-    {0, 0, 360, 360, 0, 0, 0,  45, 135},
-    {0, 0, 360, 360, 0, 1, 1, 135, 225},
-    {0, 0, 360, 360, 0, 2, 2, 225, 315},
-    {0, 0, 360, 360, 0, 3, 3, 315,  45},
-};
-
-static const mp_layout_spec_t layout_4p_espnow = {
-    .panel_count = 4,
-    .panels = panels_4p_espnow,
-    .angle_fn = get_wedge_orientation_angle,
-    .switch_font_by_orientation = true,
-};
-
 static const mp_layout_spec_t layout_5p = {
     .panel_count = 5,
     .panels = panels_5p,
@@ -556,7 +553,7 @@ static const mp_layout_spec_t *get_layout(int track)
 {
     if (track == 2) return &layout_2p;
     if (track == 3) return &layout_3p;
-    if (track == 4) return mp_is_espnow_seated(4) ? &layout_4p_espnow : &layout_4p;
+    if (track == 4) return &layout_4p;
     if (track == 5) return &layout_5p;
     return &layout_6p;
 }
@@ -856,6 +853,16 @@ static lv_color_t refresh_mp_panel(lv_obj_t *panel, lv_obj_t *life_lbl, lv_obj_t
             int new_total = player_life[i] + pending_life_delta;
             snprintf(total_buf, sizeof(total_buf), "= %d", new_total);
             lv_label_set_text(name_lbl, total_buf);
+        } else if (mp_state.layout != NULL &&
+                   mp_is_espnow_seated(mp_state.layout->panel_count) &&
+                   i == net_sync_get_local_seat()) {
+            char you_buf[24];
+            if (mp_state.layout->panel_count > 4) {
+                snprintf(you_buf, sizeof(you_buf), "YOU");
+            } else {
+                snprintf(you_buf, sizeof(you_buf), "%s (YOU)", player_names[i]);
+            }
+            lv_label_set_text(name_lbl, you_buf);
         } else {
             lv_label_set_text(name_lbl, player_names[i]);
         }

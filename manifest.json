@@ -1,6 +1,6 @@
 {
-  "version": 49,
-  "label": "v0.49",
-  "notes": "ESP-NOW seat-aligned multiplayer layouts (your seat upright at 6 o'clock, opponents angled radially by table seat; 4P compass wedges; menus upright on personal knob) + Volume dial % glyph fix",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.49/rotary-life-counter.bin"
+  "version": 50,
+  "label": "v0.50",
+  "notes": "ESP-NOW rectangular Commander table perspective (0°/180° table flip so your side is on bottom with real across/left/right/diagonal opponent seats, all life totals & names upright 0° with (YOU) marker)",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.50/rotary-life-counter.bin"
 }
