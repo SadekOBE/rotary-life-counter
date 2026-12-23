@@ -19,6 +19,8 @@ typedef enum {
 void knobby_audio_init(void);
 void knobby_audio_play(int sfx);
 bool knobby_audio_is_active(void);
+void knobby_audio_set_volume(int percent);
+int  knobby_audio_get_volume(void);
 
 #ifdef __cplusplus
 }

@@ -47,6 +47,7 @@ static volatile uint32_t pending_seq = 0;
 static volatile uint32_t played_seq = 0;
 static volatile uint8_t  active_prio = 0;
 static uint32_t          last_menu_ms = 0;
+static volatile int      audio_volume_pct = 20;
 
 static int16_t pcm_buf[AUDIO_CHUNK_FRM * 2];
 
@@ -142,10 +143,15 @@ static void play_pcm_session(void)
             size_t count = total_src - idx;
             if (count > AUDIO_CHUNK_SRC) count = AUDIO_CHUNK_SRC;
 
+            int vol = audio_volume_pct;
+            if (vol < 0) vol = 0;
+            if (vol > 100) vol = 100;
+
             for (size_t i = 0; i < count; i++) {
-                int16_t s0 = samples[idx + i];
-                int16_t s1 = (idx + i + 1 < total_src) ? samples[idx + i + 1] : 0;
-                int16_t sm = (int16_t)(((int32_t)s0 + (int32_t)s1) >> 1);
+                int32_t raw0 = (int32_t)samples[idx + i];
+                int32_t raw1 = (idx + i + 1 < total_src) ? (int32_t)samples[idx + i + 1] : 0;
+                int16_t s0 = (int16_t)((raw0 * vol) / 100);
+                int16_t sm = (int16_t)((((raw0 + raw1) >> 1) * vol) / 100);
                 size_t f = i * 2;
                 pcm_buf[f * 2 + 0] = s0;
                 pcm_buf[f * 2 + 1] = s0;
@@ -231,6 +237,7 @@ void knobby_audio_init(void)
 void knobby_audio_play(int sfx)
 {
     if (!audio_ready || audio_task_handle == NULL) return;
+    if (audio_volume_pct <= 0) return;
     if (sfx < 0 || sfx >= SFX_CLIP_COUNT) return;
 
     const uint8_t new_prio = sfx_clips[sfx].priority;
@@ -270,4 +277,16 @@ void knobby_audio_play(int sfx)
 bool knobby_audio_is_active(void)
 {
     return audio_playing;
+}
+
+void knobby_audio_set_volume(int percent)
+{
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    audio_volume_pct = percent;
+}
+
+int knobby_audio_get_volume(void)
+{
+    return audio_volume_pct;
 }

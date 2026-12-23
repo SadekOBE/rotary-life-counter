@@ -499,6 +499,7 @@ void knob_gui(void)
     build_select_screen();
     build_damage_screen();
     build_settings_screen();
+    build_volume_screen();
     build_battery_screen();
     build_rotate_screen();
     build_table_sync_screen();
@@ -523,6 +524,7 @@ void knob_gui(void)
     refresh_all_damage_ui();
     refresh_counter_edit_ui();
     refresh_settings_ui();
+    refresh_volume_ui();
 
     knob_timer_init();
     knob_life_init();
@@ -584,6 +586,13 @@ static void handle_knob_event(knob_event_t k)
         else if (k == KNOB_RIGHT) change_brightness(+1);
         if (dir != 0) knobby_audio_play(SFX_MENU_NAV);
         refresh_settings_ui();
+    }
+    else if (lv_scr_act() == screen_volume)
+    {
+        if (k == KNOB_LEFT)      change_volume(-5);
+        else if (k == KNOB_RIGHT) change_volume(+5);
+        if (dir != 0) knobby_audio_play(SFX_MENU_NAV);
+        refresh_volume_ui();
     }
     else if (lv_scr_act() == screen_rotate)
     {

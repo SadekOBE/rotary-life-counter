@@ -9,6 +9,7 @@ extern "C" {
 
 // ---------- state ----------
 extern int brightness_percent;
+extern int volume_percent;
 extern bool dimmed;
 extern float battery_voltage;
 extern int battery_percent;
@@ -34,9 +35,11 @@ extern int battery_percent;
 // ---------- functions ----------
 void knob_hw_init(void);
 void brightness_apply(void);
+void volume_apply(void);
 void update_battery_measurement(bool force);
 int read_battery_percent(void);
 void change_brightness(int delta);
+void change_volume(int delta);
 bool activity_kick(void);
 uint32_t hw_get_last_activity_tick(void);
 bool in_undim_grace(void);

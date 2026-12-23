@@ -79,3 +79,5 @@ sim/knobby_web.wasm
 # Machine-specific config (use config.local.sh.example as template)
 config.local.sh
 emsdk/
+
+.env
