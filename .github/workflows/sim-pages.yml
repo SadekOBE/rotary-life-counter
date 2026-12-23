@@ -36,6 +36,7 @@ jobs:
 
       - name: Build WebAssembly simulator
         run: |
+          rm -f sim/knobby_web.js sim/knobby_web.wasm
           make -C sim -j$(nproc) web LVGL_PATH=/tmp/lvgl
 
       - name: Stage static GitHub Pages bundle
@@ -44,8 +45,8 @@ jobs:
           mkdir -p _site
           cp sim/index.html sim/knobby_web.js sim/knobby_web.wasm _site/
           touch _site/.nojekyll
-          sed -i "s|window.__SIM_BUILD_ID = window.__SIM_BUILD_ID || '';|window.__SIM_BUILD_ID = '${SHORT_SHA}';|" _site/index.html
-          sed -i "s|src=\"knobby_web.js\"|src=\"knobby_web.js?v=${SHORT_SHA}\"|" _site/index.html
+          sed -i "s#window.__SIM_BUILD_ID = window.__SIM_BUILD_ID || '';#window.__SIM_BUILD_ID = '${SHORT_SHA}';#" _site/index.html
+          sed -i "s#src=\"knobby_web.js\"#src=\"knobby_web.js?v=${SHORT_SHA}\"#" _site/index.html
           ls -lh _site/
 
       - name: Configure GitHub Pages
