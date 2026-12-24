@@ -166,7 +166,7 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
    ```
 3. Export the compiled `knobby.ino.bin` as **`rotary-life-counter.bin`** (in the repo root / export folder, and on Windows to `C:\Users\sadek\My Drive\Rotary Life Counter\rotary-life-counter.bin`; note `*.bin` is gitignored so binaries are attached to GitHub Releases rather than committed to git).
 4. Update `manifest.json` to reflect the new release version (`version`: `<N>`, `label`: `"v0.<N>"`, `notes`, and `bin_url` pointing to `https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.<N>/rotary-life-counter.bin`).
-5. Upload `rotary-life-counter.bin` to GitHub Release `v0.<N>` on `SadekOBE/rotary-life-counter`.
+5. Tag & push `v0.<N>` (`git tag v0.<N> && git push origin v0.<N>`), which triggers `.github/workflows/release.yml` to compile `rotary-life-counter.bin` with pinned core/libraries and publish GitHub Release `v0.<N>` on `SadekOBE/rotary-life-counter` automatically (or upload manually if needed).
 6. If `google_sheets_sync.gs` changed: paste into **Extensions → Apps Script** → Save → **Deploy → Manage deployments → Edit → New version → Deploy** (preserves `/exec` URL).
 
 ---
