@@ -253,7 +253,7 @@ EMSCRIPTEN_KEEPALIVE
 void web_set_ota_update(int enabled)
 {
     if (enabled) {
-        sim_set_ota_update("v0.52", "Simulated OTA update available");
+        sim_set_ota_update("v0.53", "Simulated OTA update available");
     } else {
         sim_set_ota_update(NULL, NULL);
     }
@@ -345,6 +345,35 @@ int web_get_espnow_seat(void)
 {
     if (net_sync_status() == NET_SYNC_OFF) return -1;
     return net_sync_get_local_seat();
+}
+
+EMSCRIPTEN_KEEPALIVE
+int web_get_sync_code(void)
+{
+    return net_sync_code();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void web_bridge_enter_live(uint32_t session_id)
+{
+    match_setup_pending = true;
+    profiles_set_host_setup_pending(false);
+    sim_bridge_enter_live(session_id);
+    open_welcome_join_screen();
+    lv_timer_handler();
+    lv_refr_now(NULL);
+}
+
+EMSCRIPTEN_KEEPALIVE
+int web_bridge_apply_snapshot(uintptr_t ptr, int len)
+{
+    if (ptr == 0 || len <= 0) return 0;
+    int ok = sim_bridge_apply_snapshot((const uint8_t *)ptr, (uint32_t)len);
+    if (ok) {
+        lv_timer_handler();
+        lv_refr_now(NULL);
+    }
+    return ok;
 }
 
 EMSCRIPTEN_KEEPALIVE

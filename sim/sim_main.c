@@ -233,6 +233,14 @@ static void nav_color_picker(void) {
     load_screen_if_needed(screen_player_color_picker);
 }
 static void nav_mana(void) { open_mana_screen(); }
+static void nav_table_setup(void) {
+    net_sync_start_game();
+    open_table_setup_screen();
+}
+static void nav_phone_join(void) {
+    net_sync_start_game();
+    open_phone_join_screen(screen_table_setup);
+}
 
 static const screen_entry_t all_screens[] = {
     {"main",          nav_main},
@@ -246,6 +254,8 @@ static const screen_entry_t all_screens[] = {
     {"welcome-mode",  nav_welcome_mode},
     {"welcome-join",  nav_welcome_join},
     {"match-setup",   nav_match_setup},
+    {"table-setup",   nav_table_setup},
+    {"phone-join",    nav_phone_join},
     {"profiles",      nav_profiles},
     {"stats",         nav_stats},
     {"intro",         nav_intro},
@@ -607,6 +617,15 @@ int main(int argc, char *argv[])
             else if (strcmp(st, "done") == 0)    profiles_sim_set_boot_sync(BOOT_SYNC_DONE, 0, 0);
             else if (strcmp(st, "offline") == 0) profiles_sim_set_boot_sync(BOOT_SYNC_OFFLINE, 0, 0);
             else                                 profiles_sim_set_boot_sync(BOOT_SYNC_NONE, 0, 0);
+        } else if (strcmp(argv[i], "--phone-join") == 0 && i + 1 < argc) {
+            const char *pm = argv[++i];
+            if (strcmp(pm, "router") == 0) {
+                sim_set_web_bridge_demo(1, 2, "HomeWiFi-5G", "http://192.168.1.42");
+            } else if (strcmp(pm, "hotspot") == 0) {
+                sim_set_web_bridge_demo(2, 1, "Knobby-4821", "http://192.168.4.1");
+            } else {
+                sim_set_web_bridge_demo(0, 0, NULL, NULL);
+            }
         } else if (strcmp(argv[i], "--random-counters") == 0) {
             do_random_counters = 1;
         } else if (strcmp(argv[i], "--random-log") == 0) {

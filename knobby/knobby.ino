@@ -19,6 +19,7 @@
 #include "knobby_leds.h"
 #include "knobby_audio.h"
 #include "knobby_ota.h"
+#include "knobby_web_bridge.h"
 extern "C" {
 #include "src/profiles.h"
 }
@@ -179,18 +180,20 @@ void loop()
 
   knob_process_pending();
   knobby_net_process();
+  knobby_web_bridge_process();
   knobby_scryfall_process();
   knobby_ota_process();
   time_till_next = lv_timer_handler();
 
   // Dynamic 80/240 MHz CPU scaling during ESP-NOW gameplay:
-  // Stay at 240 MHz during input, animations, Scryfall/OTA, or audio; drop to
+  // Stay at 240 MHz during input, animations, Scryfall/OTA, Phone Bridge, or audio; drop to
   // 80 MHz while idle on the table listening for ESP-NOW packets (APB stays 80 MHz).
   if (!hw_is_sleep_charge_mode()) {
     if (knobby_net_active()) {
       bool need_boost = (lv_tick_elaps(hw_get_last_activity_tick()) < CPU_BOOST_HOLD_MS) ||
                         knobby_scryfall_busy() ||
                         knobby_ota_is_active() ||
+                        knobby_web_bridge_is_active() ||
                         knobby_audio_is_active() ||
                         (lv_anim_count_running() > 0);
       knob_set_cpu_mhz(need_boost ? CPU_FREQ_ACTIVE : 80U);
@@ -201,7 +204,7 @@ void loop()
 
   // Light sleep powers down the modem and would drop ESP-NOW packets, so
   // Table Sync keeps the CPU on capped vTaskDelay idles instead.
-  if (time_till_next >= ACTIVE_SLEEP_MIN_MS && !usb_host_active() && !knobby_net_active() && !knobby_scryfall_busy() && !wifi_is_enabled() && !knobby_ota_is_active() && !knobby_audio_is_active()) {
+  if (time_till_next >= ACTIVE_SLEEP_MIN_MS && !usb_host_active() && !knobby_net_active() && !knobby_scryfall_busy() && !wifi_is_enabled() && !knobby_ota_is_active() && !knobby_web_bridge_is_active() && !knobby_audio_is_active()) {
     uint8_t level_a = gpio_get_level((gpio_num_t)ROTARY_ENC_PIN_A);
     uint8_t level_b = gpio_get_level((gpio_num_t)ROTARY_ENC_PIN_B);
     gpio_wakeup_enable((gpio_num_t)ROTARY_ENC_PIN_A, level_a ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);
@@ -213,7 +216,9 @@ void loop()
   } else {
     gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_A);
     gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_B);
-    if ((knobby_net_active() || knobby_scryfall_busy() || wifi_is_enabled() || knobby_ota_is_active()) && time_till_next > NET_SYNC_IDLE_MAX_MS)
+    if (knobby_web_bridge_is_active() && time_till_next > 12U)
+      time_till_next = 12U;
+    else if ((knobby_net_active() || knobby_scryfall_busy() || wifi_is_enabled() || knobby_ota_is_active()) && time_till_next > NET_SYNC_IDLE_MAX_MS)
       time_till_next = NET_SYNC_IDLE_MAX_MS;
     vTaskDelay(pdMS_TO_TICKS(time_till_next));
   }

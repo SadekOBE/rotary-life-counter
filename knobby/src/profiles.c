@@ -12,6 +12,8 @@
 #include "knobby_kb.h"
 #include "welcome.h"
 #include "../knobby_ota.h"
+#include "../knobby_web_bridge.h"
+#include "extra/libs/qrcode/qrcodegen.h"
 #include <stdlib.h>
 
 #ifdef __EMSCRIPTEN__
@@ -49,6 +51,7 @@ lv_obj_t *screen_stats_winner = NULL;
 lv_obj_t *screen_match_detail = NULL;
 lv_obj_t *screen_match_setup = NULL;
 lv_obj_t *screen_table_setup = NULL;
+lv_obj_t *screen_phone_join = NULL;
 lv_obj_t *screen_seat_editor = NULL;
 lv_obj_t *screen_wifi_setup = NULL;
 bool match_setup_pending = true;
@@ -626,32 +629,54 @@ EM_JS(void, js_fetch_scryfall_art_crop, (int seat, const char *card_name_c, cons
         return;
     }
 
-    var apiUrl = "https://api.scryfall.com/cards/named?fuzzy=" + encodeURIComponent(cardName);
-    fetch(apiUrl, { headers: { "Accept": "application/json" } })
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-            if (!data || data.object === "error") {
+    function fetchFromScryfall() {
+        var apiUrl = "https://api.scryfall.com/cards/named?fuzzy=" + encodeURIComponent(cardName);
+        fetch(apiUrl, { headers: { "Accept": "application/json" } })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (!data || data.object === "error") {
+                    _knobby_on_scryfall_error(seat);
+                    return;
+                }
+                var resolved = data.name || cardName;
+                var cropUrl = "";
+                if (data.image_uris && data.image_uris.art_crop) {
+                    cropUrl = data.image_uris.art_crop;
+                } else if (data.card_faces && data.card_faces[0] && data.card_faces[0].image_uris) {
+                    cropUrl = data.card_faces[0].image_uris.art_crop || "";
+                }
+                var cIdx = mapColorIdentity(data.color_identity);
+                if (cropUrl) {
+                    pushImageToC(cropUrl, resolved, cropUrl, cIdx);
+                } else {
+                    _knobby_on_scryfall_error(seat);
+                }
+            })
+            .catch(function(err) {
+                console.warn("Scryfall API fetch failed:", err);
                 _knobby_on_scryfall_error(seat);
-                return;
-            }
-            var resolved = data.name || cardName;
-            var cropUrl = "";
-            if (data.image_uris && data.image_uris.art_crop) {
-                cropUrl = data.image_uris.art_crop;
-            } else if (data.card_faces && data.card_faces[0] && data.card_faces[0].image_uris) {
-                cropUrl = data.card_faces[0].image_uris.art_crop || "";
-            }
-            var cIdx = mapColorIdentity(data.color_identity);
-            if (cropUrl) {
-                pushImageToC(cropUrl, resolved, cropUrl, cIdx);
-            } else {
-                _knobby_on_scryfall_error(seat);
-            }
-        })
-        .catch(function(err) {
-            console.warn("Scryfall API fetch failed:", err);
-            _knobby_on_scryfall_error(seat);
-        });
+            });
+    }
+
+    if (typeof window !== "undefined" && window.__knobbyBridgeActive) {
+        var localArtUrl = "/api/art?name=" + encodeURIComponent(cardName);
+        fetch(localArtUrl)
+            .then(function(r) {
+                if (!r.ok) throw new Error("miss");
+                return r.blob();
+            })
+            .then(function(blob) {
+                var objUrl = URL.createObjectURL(blob);
+                pushImageToC(objUrl, cardName, "", 1);
+                setTimeout(function() { URL.revokeObjectURL(objUrl); }, 10000);
+            })
+            .catch(function() {
+                fetchFromScryfall();
+            });
+        return;
+    }
+
+    fetchFromScryfall();
 });
 
 EM_JS(void, js_search_scryfall_cards, (int seat, const char *query_c, int max_res), {
@@ -4365,6 +4390,42 @@ static void create_table_seat_card(lv_obj_t *parent, int seat,
     lv_obj_align(clbl, LV_ALIGN_CENTER, 0, compact ? 9 : 11);
 }
 
+static void event_open_phone_join_from_table(lv_event_t *e)
+{
+    (void)e;
+    open_phone_join_screen(screen_table_setup);
+}
+
+static void add_table_setup_phones_btn(void)
+{
+    if (!net_sync_is_host()) return;
+    bool active = knobby_web_bridge_is_active();
+    int cnt = active ? knobby_web_bridge_client_count() : 0;
+
+    lv_obj_t *pb = lv_btn_create(table_setup_container);
+    lv_obj_remove_style_all(pb);
+    lv_obj_set_size(pb, 134, 24);
+    lv_obj_set_pos(pb, 113, 319);
+    lv_obj_set_style_radius(pb, 12, 0);
+    lv_obj_set_style_bg_color(pb, lv_color_hex(active ? 0x134B32 : IOS_CARD_ELEV), 0);
+    lv_obj_set_style_bg_opa(pb, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(pb, 1, 0);
+    lv_obj_set_style_border_color(pb, lv_color_hex(active ? 0x64FF96 : FF6_CYAN), 0);
+    lv_obj_add_event_cb(pb, event_open_phone_join_from_table, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *pl = lv_label_create(pb);
+    char pbuf[28];
+    if (active) {
+        snprintf(pbuf, sizeof(pbuf), LV_SYMBOL_WIFI " Phones: %d", cnt);
+    } else {
+        snprintf(pbuf, sizeof(pbuf), LV_SYMBOL_WIFI " + Phones");
+    }
+    lv_label_set_text(pl, pbuf);
+    lv_obj_set_style_text_color(pl, lv_color_hex(active ? 0x64FF96 : FF6_CYAN), 0);
+    lv_obj_set_style_text_font(pl, &lv_font_montserrat_12, 0);
+    lv_obj_center(pl);
+}
+
 static void refresh_table_setup_ui(void)
 {
     int n = setup_player_count;
@@ -4434,6 +4495,7 @@ static void refresh_table_setup_ui(void)
         lv_obj_set_style_text_color(sl, can_start ? lv_color_black() : lv_color_hex(0x9DF6FF), 0);
         lv_obj_set_style_text_font(sl, can_start ? &lv_font_montserrat_16 : &lv_font_montserrat_14, 0);
         lv_obj_center(sl);
+        add_table_setup_phones_btn();
         return;
     }
 
@@ -4487,12 +4549,343 @@ static void refresh_table_setup_ui(void)
         lv_obj_set_style_text_align(sl, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_center(sl);
     }
+
+    add_table_setup_phones_btn();
 }
 
 void open_table_setup_screen(void)
 {
     refresh_table_setup_ui();
     load_screen_if_needed(screen_table_setup);
+}
+
+// ---------- Host Phone Join QR Screen ----------
+#define PHONE_QR_PX     124
+#define PHONE_QR_STRIDE ((PHONE_QR_PX + 7) / 8)
+#define PHONE_QR_BUF_SZ (8 + PHONE_QR_STRIDE * PHONE_QR_PX)
+static uint8_t      phone_qr_buf[PHONE_QR_BUF_SZ];
+static lv_img_dsc_t phone_qr_dsc;
+static lv_obj_t    *phone_join_return_scr = NULL;
+static lv_obj_t    *phone_join_sub_lbl    = NULL;
+static lv_obj_t    *phone_join_off_box    = NULL;
+static lv_obj_t    *phone_join_on_box     = NULL;
+static lv_obj_t    *phone_join_qr_img     = NULL;
+static lv_obj_t    *phone_join_qr_toggle  = NULL;
+static lv_obj_t    *phone_join_qr_tog_lbl = NULL;
+static lv_obj_t    *phone_join_url_lbl    = NULL;
+static lv_timer_t  *phone_join_timer      = NULL;
+static bool         phone_qr_wifi_mode    = true;
+static char         phone_qr_last_text[96] = "";
+
+static void render_phone_qr(const char *text)
+{
+    if (phone_join_qr_img == NULL || text == NULL || text[0] == '\0') return;
+    if (strcmp(phone_qr_last_text, text) == 0) return;
+
+    uint8_t temp_buf[qrcodegen_BUFFER_LEN_FOR_VERSION(6)];
+    uint8_t qr_buf[qrcodegen_BUFFER_LEN_FOR_VERSION(6)];
+    if (!qrcodegen_encodeText(text, temp_buf, qr_buf,
+                              qrcodegen_Ecc_LOW, 1, 6,
+                              qrcodegen_Mask_AUTO, true)) {
+        return;
+    }
+
+    int qr_sz = qrcodegen_getSize(qr_buf);
+    int scale = (PHONE_QR_PX - 12) / qr_sz; /* >= 6px white quiet zone on each side */
+    if (scale < 1) scale = 1;
+    int draw_px = qr_sz * scale;
+    int off = (PHONE_QR_PX - draw_px) / 2;
+
+    memset(phone_qr_buf + 8, 0, PHONE_QR_STRIDE * PHONE_QR_PX);
+    lv_img_buf_set_palette(&phone_qr_dsc, 0, lv_color_white());
+    lv_img_buf_set_palette(&phone_qr_dsc, 1, lv_color_black());
+
+    lv_color_t c_black;
+    c_black.full = 1;
+    for (int y = 0; y < qr_sz; y++) {
+        for (int x = 0; x < qr_sz; x++) {
+            if (!qrcodegen_getModule(qr_buf, x, y)) continue;
+            int px0 = off + x * scale;
+            int py0 = off + y * scale;
+            for (int dy = 0; dy < scale; dy++) {
+                for (int dx = 0; dx < scale; dx++) {
+                    lv_img_buf_set_px_color(&phone_qr_dsc, px0 + dx, py0 + dy, c_black);
+                }
+            }
+        }
+    }
+    lv_img_set_src(phone_join_qr_img, &phone_qr_dsc);
+    lv_obj_invalidate(phone_join_qr_img);
+    snprintf(phone_qr_last_text, sizeof(phone_qr_last_text), "%s", text);
+}
+
+static void refresh_phone_join_ui(void)
+{
+    if (screen_phone_join == NULL) return;
+    bool active = knobby_web_bridge_is_active();
+    int mode = knobby_web_bridge_mode();
+    int clients = knobby_web_bridge_client_count();
+
+    if (!active) {
+        if (phone_join_sub_lbl) {
+            lv_label_set_text(phone_join_sub_lbl, "Join table in phone browser");
+            lv_obj_set_style_text_color(phone_join_sub_lbl, lv_color_hex(IOS_SUBTEXT), 0);
+        }
+        if (phone_join_off_box) lv_obj_clear_flag(phone_join_off_box, LV_OBJ_FLAG_HIDDEN);
+        if (phone_join_on_box)  lv_obj_add_flag(phone_join_on_box, LV_OBJ_FLAG_HIDDEN);
+        phone_qr_last_text[0] = '\0';
+        return;
+    }
+
+    char ssid[36] = "";
+    char url[48]  = "";
+    knobby_web_bridge_get_ssid(ssid, sizeof(ssid));
+    knobby_web_bridge_get_url(url, sizeof(url));
+
+    if (phone_join_off_box) lv_obj_add_flag(phone_join_off_box, LV_OBJ_FLAG_HIDDEN);
+    if (phone_join_on_box)  lv_obj_clear_flag(phone_join_on_box, LV_OBJ_FLAG_HIDDEN);
+
+    if (phone_join_sub_lbl) {
+        char sub[64];
+        if (mode == WEB_BRIDGE_HOTSPOT) {
+            snprintf(sub, sizeof(sub), "Wi-Fi: %s  (%d online)", ssid, clients);
+            lv_obj_set_style_text_color(phone_join_sub_lbl, lv_color_hex(FF6_GOLD), 0);
+        } else {
+            snprintf(sub, sizeof(sub), "Wi-Fi: %s  (%d online)", ssid[0] ? ssid : "Router", clients);
+            lv_obj_set_style_text_color(phone_join_sub_lbl, lv_color_hex(0x64FF96), 0);
+        }
+        lv_label_set_text(phone_join_sub_lbl, sub);
+    }
+
+    if (phone_join_url_lbl) {
+        lv_label_set_text(phone_join_url_lbl, url[0] ? url : "http://192.168.4.1");
+    }
+
+    if (mode == WEB_BRIDGE_HOTSPOT) {
+        if (phone_join_qr_toggle) {
+            lv_obj_add_flag(phone_join_qr_toggle, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_style_bg_opa(phone_join_qr_toggle, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(phone_join_qr_toggle, 1, 0);
+        }
+        if (phone_qr_wifi_mode) {
+            char wifi_qr[80];
+            snprintf(wifi_qr, sizeof(wifi_qr), "WIFI:T:nopass;S:%s;;", ssid);
+            render_phone_qr(wifi_qr);
+            if (phone_join_qr_tog_lbl) {
+                lv_label_set_text(phone_join_qr_tog_lbl, "1. Wi-Fi QR  (Tap: URL)");
+                lv_obj_set_style_text_color(phone_join_qr_tog_lbl, lv_color_hex(FF6_GOLD), 0);
+            }
+        } else {
+            render_phone_qr(url[0] ? url : "http://192.168.4.1");
+            if (phone_join_qr_tog_lbl) {
+                lv_label_set_text(phone_join_qr_tog_lbl, "2. Game URL  (Tap: Wi-Fi)");
+                lv_obj_set_style_text_color(phone_join_qr_tog_lbl, lv_color_hex(FF6_CYAN), 0);
+            }
+        }
+    } else {
+        if (phone_join_qr_toggle) {
+            lv_obj_clear_flag(phone_join_qr_toggle, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_style_bg_opa(phone_join_qr_toggle, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_border_width(phone_join_qr_toggle, 0, 0);
+        }
+        render_phone_qr(url[0] ? url : "http://192.168.1.1");
+        if (phone_join_qr_tog_lbl) {
+            lv_label_set_text(phone_join_qr_tog_lbl, "Scan QR or open URL:");
+            lv_obj_set_style_text_color(phone_join_qr_tog_lbl, lv_color_hex(IOS_SUBTEXT), 0);
+        }
+    }
+}
+
+static void phone_join_timer_cb(lv_timer_t *t)
+{
+    if (lv_scr_act() != screen_phone_join) {
+        lv_timer_pause(t);
+        return;
+    }
+    refresh_phone_join_ui();
+}
+
+static void event_phone_join_back(lv_event_t *e)
+{
+    (void)e;
+    if (phone_join_timer) lv_timer_pause(phone_join_timer);
+    if (phone_join_return_scr == screen_table_sync) {
+        open_table_sync_screen();
+    } else {
+        open_table_setup_screen();
+    }
+}
+
+static void event_phone_join_enable(lv_event_t *e)
+{
+    (void)e;
+    phone_qr_wifi_mode = true;
+    knobby_web_bridge_start();
+    refresh_phone_join_ui();
+}
+
+static void event_phone_join_disable(lv_event_t *e)
+{
+    (void)e;
+    knobby_web_bridge_stop();
+    refresh_phone_join_ui();
+}
+
+static void event_phone_join_toggle_qr(lv_event_t *e)
+{
+    (void)e;
+    if (knobby_web_bridge_mode() != WEB_BRIDGE_HOTSPOT) return;
+    phone_qr_wifi_mode = !phone_qr_wifi_mode;
+    refresh_phone_join_ui();
+}
+
+static void build_phone_join_screen(void)
+{
+    screen_phone_join = lv_obj_create(NULL);
+    lv_obj_set_size(screen_phone_join, 360, 360);
+    ff6_style_screen(screen_phone_join);
+    lv_obj_set_style_border_width(screen_phone_join, 0, 0);
+    lv_obj_set_scrollbar_mode(screen_phone_join, LV_SCROLLBAR_MODE_OFF);
+
+    /* Top Back Pill */
+    {
+        lv_obj_t *bk = lv_btn_create(screen_phone_join);
+        lv_obj_remove_style_all(bk);
+        lv_obj_set_size(bk, 66, 24);
+        lv_obj_set_pos(bk, 147, 14);
+        lv_obj_set_style_radius(bk, 12, 0);
+        lv_obj_set_style_bg_color(bk, lv_color_hex(IOS_CARD), 0);
+        lv_obj_set_style_bg_opa(bk, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(bk, 1, 0);
+        lv_obj_set_style_border_color(bk, lv_color_hex(IOS_BORDER), 0);
+        lv_obj_add_event_cb(bk, event_phone_join_back, LV_EVENT_CLICKED, NULL);
+
+        lv_obj_t *bl = lv_label_create(bk);
+        lv_label_set_text(bl, LV_SYMBOL_LEFT " Back");
+        lv_obj_set_style_text_color(bl, lv_color_white(), 0);
+        lv_obj_set_style_text_font(bl, &lv_font_montserrat_12, 0);
+        lv_obj_center(bl);
+    }
+
+    lv_obj_t *title = lv_label_create(screen_phone_join);
+    lv_label_set_text(title, "Phone Join");
+    lv_obj_set_style_text_color(title, lv_color_white(), 0);
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_16, 0);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 42);
+
+    phone_join_sub_lbl = lv_label_create(screen_phone_join);
+    lv_label_set_text(phone_join_sub_lbl, "Join table in phone browser");
+    lv_obj_set_width(phone_join_sub_lbl, 250);
+    lv_label_set_long_mode(phone_join_sub_lbl, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(phone_join_sub_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(phone_join_sub_lbl, lv_color_hex(IOS_SUBTEXT), 0);
+    lv_obj_set_style_text_font(phone_join_sub_lbl, &lv_font_montserrat_12, 0);
+    lv_obj_align(phone_join_sub_lbl, LV_ALIGN_TOP_MID, 0, 63);
+
+    /* OFF View */
+    phone_join_off_box = make_plain_box(screen_phone_join, 360, 270);
+    lv_obj_set_pos(phone_join_off_box, 0, 84);
+    {
+        lv_obj_t *en = make_card_row(phone_join_off_box, 208, 46, 76, 36, 0, event_phone_join_enable, NULL);
+        lv_obj_set_style_radius(en, 23, 0);
+        lv_obj_set_style_bg_color(en, lv_color_hex(IOS_GREEN), 0);
+        lv_obj_set_style_border_width(en, 0, 0);
+        lv_obj_t *el = lv_label_create(en);
+        lv_label_set_text(el, LV_SYMBOL_WIFI " Enable Phone Join");
+        lv_obj_set_style_text_color(el, lv_color_black(), 0);
+        lv_obj_set_style_text_font(el, &lv_font_montserrat_14, 0);
+        lv_obj_center(el);
+
+        lv_obj_t *hint = lv_label_create(phone_join_off_box);
+        lv_label_set_text(hint,
+            "Uses your Wi-Fi router if connected,\n"
+            "or opens an offline Knobby hotspot.\n\n"
+            "Keep off when all players have knobs\n"
+            "for maximum battery life.");
+        lv_obj_set_width(hint, 256);
+        lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_color(hint, lv_color_hex(IOS_SUBTEXT), 0);
+        lv_obj_set_style_text_font(hint, &lv_font_montserrat_12, 0);
+        lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 102);
+    }
+
+    /* ON View (QR Code + URL + Controls) */
+    phone_join_on_box = make_plain_box(screen_phone_join, 360, 276);
+    lv_obj_set_pos(phone_join_on_box, 0, 82);
+    lv_obj_add_flag(phone_join_on_box, LV_OBJ_FLAG_HIDDEN);
+    {
+        lv_obj_t *qr_frame = make_plain_box(phone_join_on_box, PHONE_QR_PX + 4, PHONE_QR_PX + 4);
+        lv_obj_set_pos(qr_frame, (360 - (PHONE_QR_PX + 4)) / 2, 2);
+        lv_obj_set_style_bg_color(qr_frame, lv_color_white(), 0);
+        lv_obj_set_style_bg_opa(qr_frame, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(qr_frame, 6, 0);
+
+        memset(&phone_qr_dsc, 0, sizeof(phone_qr_dsc));
+        phone_qr_dsc.header.cf = LV_IMG_CF_INDEXED_1BIT;
+        phone_qr_dsc.header.w  = PHONE_QR_PX;
+        phone_qr_dsc.header.h  = PHONE_QR_PX;
+        phone_qr_dsc.data_size = PHONE_QR_BUF_SZ;
+        phone_qr_dsc.data      = phone_qr_buf;
+        lv_img_buf_set_palette(&phone_qr_dsc, 0, lv_color_white());
+        lv_img_buf_set_palette(&phone_qr_dsc, 1, lv_color_black());
+
+        phone_join_qr_img = lv_img_create(qr_frame);
+        lv_img_set_src(phone_join_qr_img, &phone_qr_dsc);
+        lv_obj_center(phone_join_qr_img);
+
+        phone_join_qr_toggle = lv_btn_create(phone_join_on_box);
+        lv_obj_remove_style_all(phone_join_qr_toggle);
+        lv_obj_set_size(phone_join_qr_toggle, 196, 22);
+        lv_obj_set_pos(phone_join_qr_toggle, 82, 134);
+        lv_obj_set_style_radius(phone_join_qr_toggle, 11, 0);
+        lv_obj_set_style_bg_color(phone_join_qr_toggle, lv_color_hex(IOS_CARD_ELEV), 0);
+        lv_obj_set_style_bg_opa(phone_join_qr_toggle, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(phone_join_qr_toggle, 1, 0);
+        lv_obj_set_style_border_color(phone_join_qr_toggle, lv_color_hex(FF6_GOLD), 0);
+        lv_obj_add_event_cb(phone_join_qr_toggle, event_phone_join_toggle_qr, LV_EVENT_CLICKED, NULL);
+
+        phone_join_qr_tog_lbl = lv_label_create(phone_join_qr_toggle);
+        lv_label_set_text(phone_join_qr_tog_lbl, "Scan QR or open URL:");
+        lv_obj_set_style_text_font(phone_join_qr_tog_lbl, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_color(phone_join_qr_tog_lbl, lv_color_hex(IOS_SUBTEXT), 0);
+        lv_obj_center(phone_join_qr_tog_lbl);
+
+        phone_join_url_lbl = lv_label_create(phone_join_on_box);
+        lv_label_set_text(phone_join_url_lbl, "http://192.168.4.1");
+        lv_obj_set_style_text_color(phone_join_url_lbl, lv_color_hex(FF6_CYAN), 0);
+        lv_obj_set_style_text_font(phone_join_url_lbl, &lv_font_montserrat_16, 0);
+        lv_obj_align(phone_join_url_lbl, LV_ALIGN_TOP_MID, 0, 160);
+
+        lv_obj_t *off_btn = make_card_row(phone_join_on_box, 102, 32, 73, 192, 0, event_phone_join_disable, NULL);
+        lv_obj_set_style_radius(off_btn, 16, 0);
+        lv_obj_set_style_border_color(off_btn, lv_color_hex(IOS_RED), 0);
+        lv_obj_t *ol = lv_label_create(off_btn);
+        lv_label_set_text(ol, "Turn Off");
+        lv_obj_set_style_text_color(ol, lv_color_hex(IOS_RED), 0);
+        lv_obj_set_style_text_font(ol, &lv_font_montserrat_12, 0);
+        lv_obj_center(ol);
+
+        lv_obj_t *done_btn = make_card_row(phone_join_on_box, 102, 32, 185, 192, 0, event_phone_join_back, NULL);
+        lv_obj_set_style_radius(done_btn, 16, 0);
+        lv_obj_set_style_bg_color(done_btn, lv_color_hex(0x134B32), 0);
+        lv_obj_set_style_border_color(done_btn, lv_color_hex(0x64FF96), 0);
+        lv_obj_t *dl = lv_label_create(done_btn);
+        lv_label_set_text(dl, "Done");
+        lv_obj_set_style_text_color(dl, lv_color_hex(0x64FF96), 0);
+        lv_obj_set_style_text_font(dl, &lv_font_montserrat_12, 0);
+        lv_obj_center(dl);
+    }
+
+    phone_join_timer = lv_timer_create(phone_join_timer_cb, 1000, NULL);
+    lv_timer_pause(phone_join_timer);
+}
+
+void open_phone_join_screen(lv_obj_t *return_scr)
+{
+    phone_join_return_scr = (return_scr != NULL) ? return_scr : screen_table_setup;
+    refresh_phone_join_ui();
+    if (phone_join_timer) lv_timer_resume(phone_join_timer);
+    load_screen_if_needed(screen_phone_join);
 }
 
 // ---------- Unified Seat Setup Editor (Name + Load Profile + Scryfall Multi-Result Search + Hide/Show KB) ----------
@@ -4756,6 +5149,15 @@ void open_seat_editor(int seat)
 
 bool profiles_handle_back(lv_obj_t *screen)
 {
+    if (screen == screen_phone_join) {
+        if (phone_join_timer) lv_timer_pause(phone_join_timer);
+        if (phone_join_return_scr == screen_table_sync) {
+            open_table_sync_screen();
+        } else {
+            open_table_setup_screen();
+        }
+        return true;
+    }
     if (screen == screen_table_setup) {
         if (net_sync_status() != NET_SYNC_OFF && !net_sync_is_host()) {
             open_welcome_join_screen();
@@ -4941,6 +5343,8 @@ void build_match_setup_screen(void)
 
     table_setup_container = make_plain_box(screen_table_setup, 360, 360);
     lv_obj_set_pos(table_setup_container, 0, 0);
+
+    build_phone_join_screen();
 
     /* 3. Unified Seat Setup Editor Screen (Name + Load Profile + Scryfall Search + Hide/Show KB) */
     screen_seat_editor = lv_obj_create(NULL);

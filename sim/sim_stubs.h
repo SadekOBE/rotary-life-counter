@@ -48,6 +48,11 @@ const char *sim_haptic_pattern_name(int pattern);
    display_apply_rotation(), consumed by the sim flush callbacks */
 extern int sim_display_rotation;
 
+/* Controllable Phone Join Host bridge demo & Live Phone Mode hooks */
+void sim_set_web_bridge_demo(int mode, int clients, const char *ssid, const char *url);
+void sim_bridge_enter_live(uint32_t session_id);
+int  sim_bridge_apply_snapshot(const uint8_t *buf, uint32_t len);
+
 /* ESP32 attribute macros — empty on desktop */
 #ifndef IRAM_ATTR
 #define IRAM_ATTR

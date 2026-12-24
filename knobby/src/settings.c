@@ -14,6 +14,7 @@
 #include "game.h"
 #include "net_sync.h"
 #include "../knobby_ota.h"
+#include "../knobby_web_bridge.h"
 #include "ui_1p.h"
 #include "ui_mp.h"
 #include "ui_player_menu.h"
@@ -695,19 +696,30 @@ static bool table_sync_radio_error;
 
 void refresh_table_sync_ui(void)
 {
-    static char status_buf[24];
+    static char status_buf[40];
     int status = net_sync_status();
     int code = net_sync_code();
+    bool is_host = net_sync_is_host();
 
     switch (status) {
         case NET_SYNC_JOINING:
             snprintf(status_buf, sizeof(status_buf), "Joining...");
             break;
         case NET_SYNC_HOSTING:
-            snprintf(status_buf, sizeof(status_buf), "Inviting\n#%04d", code);
+            if (knobby_web_bridge_is_active())
+                snprintf(status_buf, sizeof(status_buf), "Phones: %d\nTap: QR", knobby_web_bridge_client_count());
+            else if (is_host)
+                snprintf(status_buf, sizeof(status_buf), "Host #%04d\nTap: Phones", code);
+            else
+                snprintf(status_buf, sizeof(status_buf), "Inviting\n#%04d", code);
             break;
         case NET_SYNC_IN_GAME:
-            snprintf(status_buf, sizeof(status_buf), "In Game\n#%04d", code);
+            if (is_host && knobby_web_bridge_is_active())
+                snprintf(status_buf, sizeof(status_buf), "Phones: %d\nTap: QR", knobby_web_bridge_client_count());
+            else if (is_host)
+                snprintf(status_buf, sizeof(status_buf), "#%04d\nTap: Phones", code);
+            else
+                snprintf(status_buf, sizeof(status_buf), "In Game\n#%04d", code);
             break;
         default:
             /* Sync is mirror-mode: a 1p view can't represent the shared
@@ -725,6 +737,13 @@ void refresh_table_sync_ui(void)
     lv_label_set_text(table_sync_action_lbl,
         (status == NET_SYNC_HOSTING || status == NET_SYNC_IN_GAME)
             ? "Hold to\nInvite" : "Hold to\nStart");
+}
+
+static void event_table_sync_phones(lv_event_t *e)
+{
+    (void)e;
+    if (!net_sync_is_host()) return;
+    open_phone_join_screen(screen_table_sync);
 }
 
 static void event_table_sync_start(lv_event_t *e)
@@ -776,7 +795,7 @@ void build_table_sync_screen(void)
 
     /* All three actions are destructive to a live game (Start opens or
        re-invites, Join drops the current session, Leave exits), so they
-       require a long press. */
+       require a long press. Quadrant 3 shows status & opens Phone Join for Host. */
     memset(items, 0, sizeof(items));
     items[0].label = "Hold to\nStart";
     items[0].cb = event_table_sync_start;
@@ -790,8 +809,9 @@ void build_table_sync_screen(void)
     items[2].cb = event_table_sync_leave;
     items[2].enabled = true;
     items[2].event = LV_EVENT_LONG_PRESSED;
-    items[3].label = "Sync Off"; /* status tile, refreshed live */
-    items[3].enabled = false;
+    items[3].label = "Sync Off"; /* status tile + Host Phone Join shortcut */
+    items[3].cb = event_table_sync_phones;
+    items[3].enabled = true;
     items[3].event = LV_EVENT_CLICKED;
 
     build_quad_screen(&screen_table_sync, items);

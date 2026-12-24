@@ -78,6 +78,27 @@
       color: #86efac;
     }
 
+    .status-pill.reconnecting {
+      border-color: rgba(245, 158, 11, 0.55);
+      color: #fcd34d;
+    }
+
+    body.live-mode header {
+      max-width: 440px;
+      margin-bottom: 10px;
+    }
+
+    body.live-mode .workspace {
+      max-width: 440px;
+      grid-template-columns: 1fr;
+      justify-items: center;
+    }
+
+    body.live-mode .controls-panel,
+    body.live-mode .hints {
+      display: none;
+    }
+
     .workspace {
       width: 100%;
       max-width: 960px;
@@ -971,6 +992,9 @@
           getHapticPatternName: Module.cwrap('web_get_haptic_pattern_name', 'string', ['number']),
           setEspnowSeat: Module.cwrap('web_set_espnow_seat', null, ['number']),
           getEspnowSeat: Module.cwrap('web_get_espnow_seat', 'number', []),
+          getSyncCode: Module.cwrap('web_get_sync_code', 'number', []),
+          bridgeEnterLive: Module.cwrap('web_bridge_enter_live', null, ['number']),
+          bridgeApplySnapshot: Module.cwrap('web_bridge_apply_snapshot', 'number', ['number', 'number']),
           jumpScreen: Module.cwrap('web_jump_screen', null, ['number']),
         };
 
@@ -998,6 +1022,138 @@
         screenCtx.putImageData(new ImageData(pixels, 360, 360), 0, 0);
         drawLedRing();
         requestAnimationFrame(renderFrame);
+
+        /* ---- Auto-detect Live Host Phone Bridge (/api/info) ---- */
+        (function initLivePhoneBridge() {
+          if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+          const bridgeCid = ((Math.random() * 0xFFFFFFFE) >>> 0) + 1;
+          const cidHex = bridgeCid.toString(16);
+          const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+          const probeTimer = ctrl ? setTimeout(() => ctrl.abort(), 1400) : null;
+
+          fetch(`/api/info?cid=${cidHex}`, {
+            cache: 'no-store',
+            signal: ctrl ? ctrl.signal : undefined
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((info) => {
+              if (probeTimer) clearTimeout(probeTimer);
+              if (!info || !info.live) return;
+
+              window.__knobbyBridgeActive = true;
+              document.body.classList.add('live-mode');
+              const codeStr = String(info.code || 0).padStart(4, '0');
+              document.title = `Rotary Life Counter — Table #${codeStr}`;
+              const subEl = document.querySelector('.title-group .subtitle');
+              if (subEl) {
+                subEl.textContent = `Live Table #${codeStr} · ${info.mode === 'ap' ? 'Host Hotspot' : 'LAN Sync'}`;
+              }
+
+              let lastSeq = 0;
+              let pollTimer = null;
+              const pendingByType = new Map();
+              let txInFlight = false;
+
+              function bytesToBase64(bytes) {
+                let bin = '';
+                for (let i = 0; i < bytes.length; i++) {
+                  bin += String.fromCharCode(bytes[i]);
+                }
+                return btoa(bin);
+              }
+
+              function updateLivePill(connected) {
+                const seat = api.getEspnowSeat();
+                const code = api.getSyncCode();
+                const cstr = String(code >= 0 ? code : (info.code || 0)).padStart(4, '0');
+                const seatTxt = seat >= 0 ? `Seat P${seat + 1}` : 'Pick Seat';
+                statusPill.classList.toggle('ready', connected);
+                statusPill.classList.toggle('reconnecting', !connected);
+                statusPill.textContent = connected
+                  ? `● Live #${cstr} · ${seatTxt}`
+                  : `● Reconnecting #${cstr}...`;
+              }
+
+              function flushTxQueue() {
+                if (txInFlight || pendingByType.size === 0) return;
+                const [pktType, payloadB64] = pendingByType.entries().next().value;
+                pendingByType.delete(pktType);
+                txInFlight = true;
+
+                fetch(`/api/sync?type=${pktType}&cid=${cidHex}`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'text/plain' },
+                  body: payloadB64,
+                  cache: 'no-store'
+                })
+                  .then((r) => (r.ok ? r.text() : null))
+                  .then((seqTxt) => {
+                    const s = parseInt(seqTxt, 10);
+                    if (!Number.isNaN(s) && s > lastSeq) lastSeq = s;
+                    updateLivePill(true);
+                  })
+                  .catch(() => {
+                    updateLivePill(false);
+                  })
+                  .finally(() => {
+                    txInFlight = false;
+                    if (pendingByType.size > 0) flushTxQueue();
+                  });
+              }
+
+              window.__knobbyBridgeSend = function (type, ptr, len) {
+                if (!ptr || len <= 0) return;
+                const copy = Module.HEAPU8.slice(ptr, ptr + len);
+                pendingByType.set(type, bytesToBase64(copy));
+                flushTxQueue();
+              };
+
+              api.bridgeEnterLive(info.session >>> 0);
+              updateLivePill(true);
+
+              function pollHost() {
+                fetch(`/api/sync?cid=${cidHex}&sv=${lastSeq}`, { cache: 'no-store' })
+                  .then((r) => {
+                    if (r.status === 204) {
+                      updateLivePill(true);
+                      return null;
+                    }
+                    if (!r.ok) throw new Error('http_' + r.status);
+                    return r.arrayBuffer();
+                  })
+                  .then((buf) => {
+                    if (buf && buf.byteLength >= 24) {
+                      const u8 = new Uint8Array(buf);
+                      const dv = new DataView(buf);
+                      const seq = dv.getUint32(4, true);
+                      const wPtr = Module._knobby_alloc(u8.length);
+                      if (wPtr) {
+                        Module.HEAPU8.set(u8, wPtr);
+                        const applied = api.bridgeApplySnapshot(wPtr, u8.length);
+                        Module._knobby_free(wPtr);
+                        if (applied) {
+                          lastSeq = seq;
+                          updateLivePill(true);
+                        }
+                      }
+                    }
+                    pollTimer = setTimeout(pollHost, 250);
+                  })
+                  .catch(() => {
+                    updateLivePill(false);
+                    pollTimer = setTimeout(pollHost, 650);
+                  });
+              }
+
+              pollHost();
+              window.addEventListener('beforeunload', () => {
+                if (pollTimer) clearTimeout(pollTimer);
+              });
+            })
+            .catch(() => {
+              if (probeTimer) clearTimeout(probeTimer);
+            });
+        })();
       }
     };
   </script>

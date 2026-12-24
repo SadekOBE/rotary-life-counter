@@ -114,9 +114,10 @@ void    net_sync_request_art(int seat, const char *card_name);
 int     net_sync_start_game(void);
 int     net_sync_join_game(void);
 void    net_sync_leave_game(void);
-int     net_sync_status(void);     /* net_sync_status_t */
-int     net_sync_code(void);       /* 4-digit game code, -1 when no session */
-bool    net_sync_is_host(void);
+int      net_sync_status(void);     /* net_sync_status_t */
+int      net_sync_code(void);       /* 4-digit game code, -1 when no session */
+uint32_t net_sync_session_id(void); /* full 32-bit session ID, 0 when off */
+bool     net_sync_is_host(void);
 int     net_sync_get_local_seat(void);
 void    net_sync_set_local_seat(int seat);
 uint8_t net_sync_get_seat_claims(void);

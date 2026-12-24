@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.51** (`KNOBBY_FW_VERSION_NUM 51`, `KNOBBY_FW_VERSION "v0.51"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.52** (`KNOBBY_FW_VERSION_NUM 52`, `KNOBBY_FW_VERSION "v0.52"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -173,6 +173,11 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.52**:
+  - **Host Phone Join Bridge (`knobby/knobby_web_bridge.h/.cpp`, `knobby/knobby_web_assets.h`, `sim/pack_web_assets.py`):** Phoneless players can now join an active ESP-NOW multiplayer match from their phone browser with the **exact embedded WASM round knob interface** (~245 KB gzipped in Flash, zero external Arduino libraries). Opt-in via `+ Phones` on the Host lobby (`screen_table_setup`) or mid-match from `Settings → Table Sync` (`screen_table_sync`), keeping normal knob-only matches at full battery efficiency.
+  - **Auto Router LAN / Offline Hotspot Mode + Scannable QR Code (`knobby/src/profiles.c`, `knobby/knobby_web_bridge.cpp`):** Automatically serves over your Wi-Fi router LAN IP (`http://<local-ip>/`) if the Host is already connected, or opens an offline temporary `Knobby-XXXX` SoftAP hotspot on channel 1 with DNS captive portal (`http://192.168.4.1/`). Renders a crisp 1-bit QR code directly on `screen_phone_join` via LVGL's built-in `qrcodegen` (with a 1-tap `Wi-Fi QR` / `Game URL QR` toggle in Hotspot mode).
+  - **Live Phone Mode + Offline SPIFFS Art Relay (`sim/sim_stubs.c`, `sim/sim_web.c`, `sim/index.html`):** When opened from a Host knob, the WASM interface auto-detects `/api/info`, hides the developer sidebar, joins the live session (`screen_welcome_join` seat picker → automatic match start transition), syncs binary `net_sync_state_t`/`names`/`commanders` snapshots with all physical ESP-NOW knobs in real time, and serves cached commander JPEGs straight from the Host knob's SPIFFS via `/api/art` (even completely offline).
+  - **Offline ESP-NOW Joiner Channel Scan (`knobby/knobby_net.cpp`):** Joiner knobs not connected to Wi-Fi now automatically scan 2.4 GHz channels (`1, 6, 11, 2..13`) while pairing, locking onto the Host's exact channel whether the Host is on a Wi-Fi router or offline channel 1. Updated `.github/workflows/release.yml` to rebuild & pack embedded WASM assets automatically on every release tag.
 - **v0.51**:
   - **Boot Auto-Connect to Known Saved Wi-Fi (`knobby/knobby_scryfall.h/.cpp`):** On startup (`knob_gui()` → `profiles_start_boot_sync()`), a non-blocking Core 0 task (`boot_wifi_task`) scans nearby 2.4 GHz access points, matches them against all SPIFFS-saved networks (`MAX_SAVED_WIFIS = 8`), ranks matches by strongest RSSI (with hidden-SSID fallback to the last-used network), tries up to 3 candidates, and cleanly powers the Wi-Fi radio back off if no known network is reachable or if canceled by Host/Join ESP-NOW.
   - **Automatic Serialized Boot Sync (`knobby/src/profiles.h/.c`, `knobby/knobby_ota.cpp`):** Immediately upon Wi-Fi connect, runs Google Sheets stats & decks sync → Scryfall commander art precaching (`profiles_precache_all_art()`, up to 128 images in PSRAM) → GitHub OTA manifest check (`knobby_ota_maybe_auto_check()`, guarded by `knobby_scryfall_busy()` so mbedTLS tasks never overlap on internal SRAM).

@@ -326,6 +326,7 @@ uint32_t esp_random(void)
    sensibly in the interactive sim (Join succeeds immediately — there is
    no table to join). */
 #include "net_sync.h"
+#include "knobby_web_bridge.h"
 
 static int64_t sim_nvs_value(const char *key)
 {
@@ -333,10 +334,42 @@ static int64_t sim_nvs_value(const char *key)
     return (e && e->has_int) ? e->int_value : 0;
 }
 
-/* Table Sync v2 simulator state */
+/* Table Sync v2 simulator + Live Phone Mode bridge state */
 static bool    sim_net_host = false;
 static int     sim_local_seat = -1;
 static uint8_t sim_seat_claims = 0;
+static bool    sim_bridge_live = false;
+static bool    sim_bridge_applying = false;
+
+#ifdef __EMSCRIPTEN__
+EM_JS(void, js_bridge_post_pkt, (int type, const uint8_t *ptr, int len), {
+    if (typeof window !== "undefined" && window.__knobbyBridgeSend) {
+        window.__knobbyBridgeSend(type, ptr, len);
+    }
+});
+#endif
+
+static void sim_bridge_emit(int type)
+{
+#ifdef __EMSCRIPTEN__
+    if (!sim_bridge_live || sim_bridge_applying) return;
+    if (type == 0) {
+        net_sync_state_t st;
+        net_sync_fill_state(&st);
+        js_bridge_post_pkt(0, (const uint8_t *)&st, (int)sizeof(st));
+    } else if (type == 2) {
+        net_sync_names_t nm;
+        net_sync_fill_names(&nm);
+        js_bridge_post_pkt(2, (const uint8_t *)&nm, (int)sizeof(nm));
+    } else if (type == 3) {
+        net_sync_commanders_t cm;
+        net_sync_fill_commanders(&cm);
+        js_bridge_post_pkt(3, (const uint8_t *)&cm, (int)sizeof(cm));
+    }
+#else
+    (void)type;
+#endif
+}
 
 void net_sync_set_local_seat(int seat)
 {
@@ -347,11 +380,15 @@ void net_sync_set_local_seat(int seat)
     if (seat >= 0 && seat < 6) {
         sim_seat_claims |= (uint8_t)(1u << seat);
     }
+    if (sim_bridge_live && !sim_bridge_applying) {
+        sim_bridge_emit(0);
+    }
 }
 
-void net_sync_send_state(void) {}
-void net_sync_send_names(void) {}
-void net_sync_send_reply(void) {}
+void net_sync_send_state(void)      { sim_bridge_emit(0); }
+void net_sync_send_names(void)      { sim_bridge_emit(2); }
+void net_sync_send_reply(void)      { sim_bridge_emit(0); }
+void net_sync_send_commanders(void) { sim_bridge_emit(3); }
 
 int net_sync_start_game(void)
 {
@@ -374,10 +411,12 @@ int net_sync_join_game(void)
 
 void net_sync_leave_game(void)
 {
+    knobby_web_bridge_stop();
+    sim_bridge_live = false;
     sim_nvs_preset_i8("net_sync", 0);
     sim_nvs_preset_u32("net_sessn", 0);
     sim_net_host = false;
-    net_sync_set_local_seat(-1);
+    sim_local_seat = -1;
     sim_seat_claims = 0;
 }
 
@@ -393,6 +432,115 @@ int net_sync_code(void)
     uint32_t id = (uint32_t)sim_nvs_value("net_sessn");
     return (id != 0) ? (int)(id % 10000u) : -1;
 }
+
+uint32_t net_sync_session_id(void)
+{
+    return (uint32_t)sim_nvs_value("net_sessn");
+}
+
+/* ---- Live Phone Mode binary snapshot ingress (matches knobby_web_bridge.cpp) ---- */
+
+typedef struct __attribute__((packed)) {
+    uint32_t magic;
+    uint32_t seq;
+    uint32_t session;
+    uint16_t state_len;
+    uint16_t names_len;
+    uint16_t cmdrs_len;
+    uint16_t flags;
+    uint32_t reserved;
+} sim_bridge_snap_hdr_t;
+
+void sim_bridge_enter_live(uint32_t session_id)
+{
+    if (session_id == 0) session_id = 1;
+    sim_bridge_live = true;
+    sim_net_host = false;
+    sim_local_seat = -1;
+    sim_seat_claims = 0;
+    sim_nvs_preset_i8("net_sync", 1);
+    sim_nvs_preset_u32("net_sessn", session_id);
+    net_sync_reset_versions();
+}
+
+int sim_bridge_apply_snapshot(const uint8_t *buf, uint32_t len)
+{
+    if (buf == NULL || len < sizeof(sim_bridge_snap_hdr_t)) return 0;
+    sim_bridge_snap_hdr_t hdr;
+    memcpy(&hdr, buf, sizeof(hdr));
+    if (hdr.magic != 0x4B574231u) return 0;
+    if (hdr.state_len != sizeof(net_sync_state_t) ||
+        hdr.names_len != sizeof(net_sync_names_t) ||
+        hdr.cmdrs_len != sizeof(net_sync_commanders_t)) {
+        return 0;
+    }
+    uint32_t need = (uint32_t)(sizeof(hdr) + hdr.state_len + hdr.names_len + hdr.cmdrs_len);
+    if (len < need) return 0;
+
+    if (hdr.session != 0) {
+        sim_nvs_preset_u32("net_sessn", hdr.session);
+    }
+
+    net_sync_state_t st;
+    net_sync_names_t nm;
+    net_sync_commanders_t cm;
+    uint32_t off = (uint32_t)sizeof(hdr);
+    memcpy(&st, buf + off, sizeof(st)); off += (uint32_t)sizeof(st);
+    memcpy(&nm, buf + off, sizeof(nm)); off += (uint32_t)sizeof(nm);
+    memcpy(&cm, buf + off, sizeof(cm));
+
+    sim_bridge_applying = true;
+    net_sync_apply_state(&st, 1);
+    net_sync_apply_names(&nm, 1);
+    net_sync_apply_commanders(&cm, 1);
+    sim_bridge_applying = false;
+    return 1;
+}
+
+/* ---- Host Phone Join Bridge Simulation Stubs ---- */
+
+static int  sim_wb_mode    = WEB_BRIDGE_OFF;
+static int  sim_wb_clients = 0;
+static char sim_wb_ssid[36] = "HomeWiFi-5G";
+static char sim_wb_url[48]  = "http://192.168.1.42";
+
+void sim_set_web_bridge_demo(int mode, int clients, const char *ssid, const char *url)
+{
+    sim_wb_mode = mode;
+    sim_wb_clients = clients;
+    if (ssid && ssid[0]) snprintf(sim_wb_ssid, sizeof(sim_wb_ssid), "%s", ssid);
+    if (url && url[0])   snprintf(sim_wb_url, sizeof(sim_wb_url), "%s", url);
+}
+
+bool knobby_web_bridge_start(void)
+{
+    if (sim_wb_mode == WEB_BRIDGE_OFF) {
+        sim_wb_mode = WEB_BRIDGE_ROUTER;
+        snprintf(sim_wb_ssid, sizeof(sim_wb_ssid), "HomeWiFi");
+        snprintf(sim_wb_url, sizeof(sim_wb_url), "http://192.168.1.42");
+    }
+    return true;
+}
+
+void knobby_web_bridge_stop(void)
+{
+    sim_wb_mode = WEB_BRIDGE_OFF;
+    sim_wb_clients = 0;
+}
+
+void knobby_web_bridge_process(void) {}
+bool knobby_web_bridge_is_active(void) { return sim_wb_mode != WEB_BRIDGE_OFF; }
+int  knobby_web_bridge_mode(void) { return sim_wb_mode; }
+int  knobby_web_bridge_client_count(void) { return sim_wb_clients; }
+void knobby_web_bridge_get_url(char *buf, size_t buf_sz)
+{
+    if (buf && buf_sz) snprintf(buf, buf_sz, "%s", sim_wb_url);
+}
+void knobby_web_bridge_get_ssid(char *buf, size_t buf_sz)
+{
+    if (buf && buf_sz) snprintf(buf, buf_sz, "%s", sim_wb_ssid);
+}
+void knobby_web_bridge_notify_change(void) {}
 
 /* ---- Shared test fixtures ---- */
 
@@ -419,7 +567,6 @@ void sim_populate_random_log(void)
     }
 }
 
-void net_sync_send_commanders(void) {}
 void net_sync_request_art(int seat, const char *card_name) { (void)seat; (void)card_name; }
 bool net_sync_is_host(void) { return sim_net_host; }
 int  net_sync_get_local_seat(void) { return sim_local_seat; }

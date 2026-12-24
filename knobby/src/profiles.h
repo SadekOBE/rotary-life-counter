@@ -93,10 +93,13 @@ void open_stats_winner_screen(void);
 void open_match_setup_screen(void);
 void profiles_set_host_setup_pending(bool pending);
 void open_table_setup_screen(void);
+void open_phone_join_screen(lv_obj_t *return_scr);
 void open_seat_editor(int seat);
 void open_wifi_setup_screen(void);
 bool wifi_is_enabled(void);
 void wifi_set_enabled(bool enabled);
+
+extern lv_obj_t *screen_phone_join;
 
 // ---------- boot auto-connect, stats sync & art cache ----------
 typedef enum {

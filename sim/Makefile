@@ -78,7 +78,7 @@ ALL_OBJS_GUI := $(foreach src,$(ALL_SRCS_GUI),$(call obj_name,$(src)))
 
 # ---- Targets ----
 
-.PHONY: screenshot generate-matrix clean gui web sim-gui
+.PHONY: screenshot generate-matrix clean gui web sim-gui embed
 
 $(BIN): $(ALL_OBJS)
 	$(CC) $(ALL_OBJS) -o $@ $(LDFLAGS)
@@ -93,6 +93,9 @@ $(BIN_GUI): $(ALL_OBJS_GUI)
 	$(CC) $(ALL_OBJS_GUI) -o $@ $(GUI_LDFLAGS)
 
 web: knobby_web.js
+
+embed: web
+	$(PYTHON) pack_web_assets.py
 
 knobby_web.js: $(ALL_OBJS_WEB)
 	$(EMCC) $(ALL_OBJS_WEB) -o $@ \

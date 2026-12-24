@@ -1,6 +1,6 @@
 {
-  "version": 51,
-  "label": "v0.51",
-  "notes": "Auto-connect to known saved Wi-Fi networks on boot (strongest RSSI first), immediate serialized Google Sheets stats sync, Scryfall commander art precaching, and OTA check with a live progress pill on the Game Select screen",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.51/rotary-life-counter.bin"
+  "version": 52,
+  "label": "v0.52",
+  "notes": "Host Phone Join: phoneless players can scan a QR code on the Host knob to join an active ESP-NOW table in their phone browser with the exact embedded WASM round knob interface (Auto Router LAN or Offline Hotspot + Captive Portal, plus offline ESP-NOW joiner channel scan)",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.52/rotary-life-counter.bin"
 }

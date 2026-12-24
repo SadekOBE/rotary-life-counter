@@ -11,6 +11,7 @@
 
 #include "knobby_net.h"
 #include "knobby_scryfall.h"
+#include "knobby_web_bridge.h"
 
 extern "C" {
 #include "src/net_sync.h"
@@ -21,6 +22,8 @@ extern "C" {
 #define KNOBBY_NET_BEACON_MS        12000UL
 #define KNOBBY_NET_PAIR_WINDOW_MS   45000UL
 #define KNOBBY_NET_INVITE_PERIOD_MS 1000UL
+#define KNOBBY_NET_PING_PERIOD_MS   250UL
+#define KNOBBY_NET_JOIN_HOP_MS      360UL
 #define KNOBBY_NET_REPLY_MIN_MS     200UL
 #define KNOBBY_ART_CHUNK_INTERVAL_MS 10UL
 #define KNOBBY_ART_RETRY_MS          2200UL
@@ -80,7 +83,11 @@ static uint8_t my_mac[6] = {0};
 static uint32_t last_tx_ms = 0;
 static uint32_t last_reply_ms = 0;
 static uint32_t last_invite_ms = 0;
+static uint32_t last_ping_ms = 0;
 static uint32_t pair_window_end_ms = 0;
+static uint32_t join_last_hop_ms = 0;
+static uint8_t  join_hop_idx = 0;
+static const uint8_t join_channels[13] = {1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13};
 
 static volatile bool     net_active  = false;
 static volatile int      sync_status = NET_SYNC_OFF;
@@ -466,15 +473,18 @@ static void knobby_net_send(uint8_t type)
         if (esp_now_send(broadcast_mac, (const uint8_t *)&pkt, KNOBBY_NET_STATE_LEN) == ESP_OK) {
             last_tx_ms = millis();
         }
+        knobby_web_bridge_notify_change();
     } else if (type == KNOBBY_PKT_NAMES) {
         net_sync_fill_names(&pkt.body.names);
         esp_now_send(broadcast_mac, (const uint8_t *)&pkt, KNOBBY_NET_NAMES_LEN);
+        knobby_web_bridge_notify_change();
     } else if (type == KNOBBY_PKT_COMMANDERS) {
         net_sync_fill_commanders(&pkt.body.commanders);
         esp_now_send(broadcast_mac, (const uint8_t *)&pkt, KNOBBY_NET_COMMANDERS_LEN);
+        knobby_web_bridge_notify_change();
     } else if (type == KNOBBY_PKT_INVITE) {
         if (esp_now_send(broadcast_mac, (const uint8_t *)&pkt, KNOBBY_NET_HDR_LEN) == ESP_OK) {
-            last_invite_ms = millis();
+            last_ping_ms = millis();
         }
     }
 }
@@ -495,14 +505,17 @@ void knobby_net_process(void)
         if (rx.type == KNOBBY_PKT_STATE) {
             if (rx.session == session_id && session_id != 0) {
                 net_sync_apply_state(&rx.body.state, rx.wins_ties);
+                knobby_web_bridge_notify_change();
             }
         } else if (rx.type == KNOBBY_PKT_NAMES) {
             if (rx.session == session_id && session_id != 0) {
                 net_sync_apply_names(&rx.body.names, rx.wins_ties);
+                knobby_web_bridge_notify_change();
             }
         } else if (rx.type == KNOBBY_PKT_COMMANDERS) {
             if (rx.session == session_id && session_id != 0) {
                 net_sync_apply_commanders(&rx.body.commanders, rx.wins_ties);
+                knobby_web_bridge_notify_change();
             }
         } else if (rx.type == KNOBBY_PKT_ART_REQ) {
             if (rx.session == session_id && session_id != 0) {
@@ -530,16 +543,28 @@ void knobby_net_process(void)
             sync_status = NET_SYNC_IN_GAME;
             knobby_net_send(KNOBBY_PKT_NAMES);
             knobby_net_send(KNOBBY_PKT_COMMANDERS);
-        } else if (now - last_invite_ms >= KNOBBY_NET_INVITE_PERIOD_MS) {
-            knobby_net_send(KNOBBY_PKT_INVITE);
-            knobby_net_send(KNOBBY_PKT_NAMES);
-            knobby_net_send(KNOBBY_PKT_COMMANDERS);
-            knobby_net_send(KNOBBY_PKT_STATE);
+        } else {
+            if (now - last_ping_ms >= KNOBBY_NET_PING_PERIOD_MS) {
+                knobby_net_send(KNOBBY_PKT_INVITE);
+            }
+            if (now - last_invite_ms >= KNOBBY_NET_INVITE_PERIOD_MS) {
+                last_invite_ms = now;
+                knobby_net_send(KNOBBY_PKT_NAMES);
+                knobby_net_send(KNOBBY_PKT_COMMANDERS);
+                knobby_net_send(KNOBBY_PKT_STATE);
+            }
         }
     } else if (sync_status == NET_SYNC_JOINING) {
         if ((int32_t)(now - pair_window_end_ms) >= 0) {
             net_sync_leave_game();
             return;
+        }
+        /* Offline joiner hops 2.4 GHz channels so it finds a Host whether
+         * the Host is on channel 1 (offline/hotspot) or a router channel. */
+        if (WiFi.status() != WL_CONNECTED && (now - join_last_hop_ms) >= KNOBBY_NET_JOIN_HOP_MS) {
+            join_last_hop_ms = now;
+            join_hop_idx = (uint8_t)((join_hop_idx + 1u) % 13u);
+            esp_wifi_set_channel(join_channels[join_hop_idx], WIFI_SECOND_CHAN_NONE);
         }
     } else if (sync_status == NET_SYNC_IN_GAME) {
         if (now - last_tx_ms >= KNOBBY_NET_BEACON_MS) {
@@ -607,6 +632,7 @@ extern "C" int net_sync_start_game(void)
     sync_status = NET_SYNC_HOSTING;
     pair_window_end_ms = millis() + KNOBBY_NET_PAIR_WINDOW_MS;
     last_invite_ms = 0;
+    last_ping_ms = 0;
     knobby_net_send(KNOBBY_PKT_INVITE);
     knobby_net_send(KNOBBY_PKT_NAMES);
     knobby_net_send(KNOBBY_PKT_COMMANDERS);
@@ -622,11 +648,17 @@ extern "C" int net_sync_join_game(void)
     table_seat_claims = 0;
     sync_status = NET_SYNC_JOINING;
     pair_window_end_ms = millis() + KNOBBY_NET_PAIR_WINDOW_MS;
+    join_hop_idx = 0;
+    join_last_hop_ms = millis();
+    if (WiFi.status() != WL_CONNECTED) {
+        esp_wifi_set_channel(join_channels[0], WIFI_SECOND_CHAN_NONE);
+    }
     return 1;
 }
 
 extern "C" void net_sync_leave_game(void)
 {
+    knobby_web_bridge_stop();
     session_id = 0;
     is_host_flag = false;
     local_seat_idx = -1;
@@ -644,6 +676,11 @@ extern "C" int net_sync_code(void)
 {
     if (session_id == 0) return -1;
     return (int)(session_id % 10000u);
+}
+
+extern "C" uint32_t net_sync_session_id(void)
+{
+    return session_id;
 }
 
 extern "C" bool net_sync_is_host(void)
