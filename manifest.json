@@ -1,6 +1,6 @@
 {
-  "version": 50,
-  "label": "v0.50",
-  "notes": "ESP-NOW rectangular Commander table perspective (0°/180° table flip so your side is on bottom with real across/left/right/diagonal opponent seats, all life totals & names upright 0° with (YOU) marker)",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.50/rotary-life-counter.bin"
+  "version": 51,
+  "label": "v0.51",
+  "notes": "Auto-connect to known saved Wi-Fi networks on boot (strongest RSSI first), immediate serialized Google Sheets stats sync, Scryfall commander art precaching, and OTA check with a live progress pill on the Game Select screen",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.51/rotary-life-counter.bin"
 }

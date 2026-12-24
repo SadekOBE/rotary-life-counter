@@ -454,8 +454,21 @@
           <input type="checkbox" id="chk-charging">
         </div>
         <div class="control-row">
-          <label for="chk-ota">Simulate OTA Update (v0.51)</label>
+          <label for="chk-ota">Simulate OTA Update (v0.52)</label>
           <input type="checkbox" id="chk-ota">
+        </div>
+        <div class="control-row">
+          <label for="sel-boot-sync">Boot Sync Pill Preview</label>
+          <select id="sel-boot-sync" style="background:#10141c;color:#edf2f7;border:1px solid #2a3142;border-radius:6px;padding:4px 8px;font-size:0.8rem;">
+            <option value="0">Idle (Hidden)</option>
+            <option value="1">Finding Wi-Fi…</option>
+            <option value="2">Connecting…</option>
+            <option value="3">Syncing stats…</option>
+            <option value="4">Caching art 5/12</option>
+            <option value="5">Checking updates…</option>
+            <option value="6">Synced!</option>
+            <option value="7">No known Wi-Fi</option>
+          </select>
         </div>
         <div class="control-row">
           <label for="chk-sound">Browser Speaker Audio (K718 only)</label>
@@ -869,10 +882,17 @@
       }
     });
 
+    const selBootSync = document.getElementById('sel-boot-sync');
+    selBootSync.addEventListener('change', () => {
+      if (!simReady) return;
+      const st = parseInt(selBootSync.value, 10);
+      api.setBootSyncDemo(st, 5, 12);
+    });
+
     chkOta.addEventListener('change', () => {
       if (simReady) {
         api.setOtaUpdate(chkOta.checked ? 1 : 0);
-        addLog(`OTA badge ${chkOta.checked ? 'enabled (v0.49)' : 'cleared'}`, 'log-board');
+        addLog(`OTA badge ${chkOta.checked ? 'enabled (v0.52)' : 'cleared'}`, 'log-board');
       }
     });
 
@@ -941,6 +961,7 @@
           setBatteryPct: Module.cwrap('web_set_battery_pct', null, ['number']),
           setUsbCharging: Module.cwrap('web_set_usb_charging', null, ['number']),
           setOtaUpdate: Module.cwrap('web_set_ota_update', null, ['number']),
+          setBootSyncDemo: Module.cwrap('web_set_boot_sync_demo', null, ['number', 'number', 'number']),
           getVolume: Module.cwrap('web_get_volume', 'number', []),
           getAudioCount: Module.cwrap('web_get_audio_count', 'number', []),
           getAudioLastSfx: Module.cwrap('web_get_audio_last_sfx', 'number', []),

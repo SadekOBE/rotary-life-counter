@@ -39,6 +39,10 @@ static lv_obj_t *welcome_ota_pill_mode = NULL;
 static lv_obj_t *welcome_ota_lbl_mode  = NULL;
 static lv_obj_t *welcome_batt_pill     = NULL;
 static lv_obj_t *welcome_batt_lbl      = NULL;
+static lv_obj_t *welcome_sync_pill     = NULL;
+static lv_obj_t *welcome_sync_bar      = NULL;
+static lv_obj_t *welcome_sync_lbl      = NULL;
+static lv_obj_t *welcome_page_dot      = NULL;
 static lv_timer_t *welcome_ota_timer   = NULL;
 
 /* ---------- Helpers ---------- */
@@ -177,6 +181,61 @@ static void cb_open_battery_from_welcome(lv_event_t *e)
     open_battery_screen();
 }
 
+static void refresh_welcome_sync_pill(void)
+{
+    if (welcome_sync_pill == NULL || welcome_sync_lbl == NULL) return;
+
+    char msg[40] = {0};
+    int pct = 0;
+    boot_sync_stage_t st = profiles_get_boot_sync_progress(msg, sizeof(msg), &pct);
+
+    if (st == BOOT_SYNC_NONE || msg[0] == '\0') {
+        lv_obj_add_flag(welcome_sync_pill, LV_OBJ_FLAG_HIDDEN);
+        if (welcome_page_dot != NULL) lv_obj_clear_flag(welcome_page_dot, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+
+    uint32_t border_hex = FF6_CYAN;
+    uint32_t fill_hex   = 0x0E4A6B;
+    uint32_t text_hex   = 0xE8F6FF;
+
+    switch (st) {
+    case BOOT_SYNC_WIFI_SCAN:
+    case BOOT_SYNC_WIFI_CONNECT:
+        border_hex = 0x38BDF8;
+        fill_hex   = 0x164E63;
+        text_hex   = 0xE0F2FE;
+        break;
+    case BOOT_SYNC_ART:
+        border_hex = 0xFFD60A;
+        fill_hex   = 0x523E08;
+        text_hex   = 0xFFF4CC;
+        break;
+    case BOOT_SYNC_DONE:
+        border_hex = 0x30D158;
+        fill_hex   = 0x134B32;
+        text_hex   = 0x86EFAC;
+        break;
+    case BOOT_SYNC_OFFLINE:
+        border_hex = FF6_BORDER_MUTED;
+        fill_hex   = 0x1C2433;
+        text_hex   = 0x98989F;
+        break;
+    default:
+        break;
+    }
+
+    lv_obj_set_style_border_color(welcome_sync_pill, lv_color_hex(border_hex), 0);
+    if (welcome_sync_bar != NULL) {
+        lv_obj_set_style_bg_color(welcome_sync_bar, lv_color_hex(fill_hex), LV_PART_INDICATOR);
+        lv_bar_set_value(welcome_sync_bar, pct, LV_ANIM_OFF);
+    }
+    lv_label_set_text(welcome_sync_lbl, msg);
+    lv_obj_set_style_text_color(welcome_sync_lbl, lv_color_hex(text_hex), 0);
+    lv_obj_clear_flag(welcome_sync_pill, LV_OBJ_FLAG_HIDDEN);
+    if (welcome_page_dot != NULL) lv_obj_add_flag(welcome_page_dot, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void welcome_ota_timer_cb(lv_timer_t *t)
 {
     (void)t;
@@ -188,6 +247,7 @@ static void welcome_ota_timer_cb(lv_timer_t *t)
     refresh_welcome_ota_pills();
     if (act == screen_welcome_game) {
         refresh_welcome_battery();
+        refresh_welcome_sync_pill();
     }
 }
 
@@ -244,6 +304,7 @@ static void cb_mode_host(lv_event_t *e)
 {
     (void)e;
     knobby_haptics_play(HAPTIC_TURN_PASS);
+    profiles_cancel_boot_sync();
     net_sync_leave_game();
     match_setup_pending = true;
     profiles_set_host_setup_pending(true);
@@ -254,6 +315,7 @@ static void cb_mode_join(lv_event_t *e)
 {
     (void)e;
     knobby_haptics_play(HAPTIC_TICK);
+    profiles_cancel_boot_sync();
     match_setup_pending = true;
     profiles_set_host_setup_pending(false);
     net_sync_join_game();
@@ -563,14 +625,47 @@ void build_welcome_screens(void)
     add_mana_dot(oval, 17, 74, 0xE0463A, 0xFF9E94); /* Red   (lower-left) */
     add_mana_dot(oval,  9, 47, 0x2C9E54, 0x8EF0AE); /* Green (upper-left) */
 
-    /* Page dot indicator (future game carousel ready) */
-    lv_obj_t *pdot = lv_obj_create(screen_welcome_game);
-    lv_obj_remove_style_all(pdot);
-    lv_obj_set_size(pdot, 8, 8);
-    lv_obj_align(pdot, LV_ALIGN_BOTTOM_MID, 0, -64);
-    lv_obj_set_style_radius(pdot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(pdot, lv_color_hex(FF6_CYAN), 0);
-    lv_obj_set_style_bg_opa(pdot, LV_OPA_COVER, 0);
+    /* Page dot indicator (future game carousel ready; hidden while sync pill is active) */
+    welcome_page_dot = lv_obj_create(screen_welcome_game);
+    lv_obj_remove_style_all(welcome_page_dot);
+    lv_obj_set_size(welcome_page_dot, 8, 8);
+    lv_obj_align(welcome_page_dot, LV_ALIGN_BOTTOM_MID, 0, -64);
+    lv_obj_set_style_radius(welcome_page_dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(welcome_page_dot, lv_color_hex(FF6_CYAN), 0);
+    lv_obj_set_style_bg_opa(welcome_page_dot, LV_OPA_COVER, 0);
+
+    /* Boot & background sync progress pill (between MTG card y=263 and Settings y=304) */
+    welcome_sync_pill = lv_obj_create(screen_welcome_game);
+    lv_obj_remove_style_all(welcome_sync_pill);
+    lv_obj_set_size(welcome_sync_pill, 184, 24);
+    lv_obj_align(welcome_sync_pill, LV_ALIGN_BOTTOM_MID, 0, -62);
+    lv_obj_set_style_radius(welcome_sync_pill, 12, 0);
+    lv_obj_set_style_bg_color(welcome_sync_pill, lv_color_hex(0x0A1529), 0);
+    lv_obj_set_style_bg_opa(welcome_sync_pill, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(welcome_sync_pill, 1, 0);
+    lv_obj_set_style_border_color(welcome_sync_pill, lv_color_hex(FF6_CYAN), 0);
+    lv_obj_set_style_clip_corner(welcome_sync_pill, true, 0);
+    lv_obj_clear_flag(welcome_sync_pill, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(welcome_sync_pill, LV_OBJ_FLAG_HIDDEN);
+
+    welcome_sync_bar = lv_bar_create(welcome_sync_pill);
+    lv_obj_remove_style_all(welcome_sync_bar);
+    lv_obj_set_size(welcome_sync_bar, 180, 20);
+    lv_obj_center(welcome_sync_bar);
+    lv_bar_set_range(welcome_sync_bar, 0, 100);
+    lv_bar_set_value(welcome_sync_bar, 0, LV_ANIM_OFF);
+    lv_obj_set_style_radius(welcome_sync_bar, 10, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(welcome_sync_bar, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_radius(welcome_sync_bar, 10, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(welcome_sync_bar, lv_color_hex(0x0E4A6B), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(welcome_sync_bar, LV_OPA_COVER, LV_PART_INDICATOR);
+    lv_obj_clear_flag(welcome_sync_bar, LV_OBJ_FLAG_CLICKABLE);
+
+    welcome_sync_lbl = lv_label_create(welcome_sync_pill);
+    lv_label_set_text(welcome_sync_lbl, LV_SYMBOL_REFRESH " Syncing...");
+    lv_obj_set_style_text_font(welcome_sync_lbl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(welcome_sync_lbl, lv_color_hex(0xE8F6FF), 0);
+    lv_obj_center(welcome_sync_lbl);
 
     /* Settings button on Game Select opening page */
     {
@@ -721,7 +816,7 @@ void build_welcome_screens(void)
     join_poll_timer = lv_timer_create(join_poll_cb, 350, NULL);
     lv_timer_pause(join_poll_timer);
 
-    welcome_ota_timer = lv_timer_create(welcome_ota_timer_cb, 1500, NULL);
+    welcome_ota_timer = lv_timer_create(welcome_ota_timer_cb, 500, NULL);
     lv_timer_pause(welcome_ota_timer);
 }
 
@@ -730,6 +825,7 @@ void open_welcome_game_screen(void)
     knobby_leds_off();
     refresh_welcome_ota_pills();
     refresh_welcome_battery();
+    refresh_welcome_sync_pill();
     if (welcome_ota_timer != NULL) lv_timer_resume(welcome_ota_timer);
     if (screen_welcome_game != NULL) {
         lv_scr_load(screen_welcome_game);

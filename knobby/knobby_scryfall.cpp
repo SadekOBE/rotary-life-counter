@@ -81,8 +81,19 @@ typedef struct {
     char *body;
 } sf_sheets_done_t;
 
+typedef struct {
+    bool pending;
+    bool connected;
+    char ssid[33];
+    char pass[65];
+} sf_boot_wifi_done_t;
+
 static sf_sheets_done_t sheets_done = {};
+static sf_boot_wifi_done_t boot_wifi_done = {};
 static volatile bool sheets_worker_busy = false;
+static volatile bool boot_wifi_busy = false;
+static volatile bool boot_wifi_cancel = false;
+static volatile int  boot_wifi_stage = 0; /* 0=idle, 1=scanning, 2=connecting */
 static volatile bool wifi_off_pending = false;
 static portMUX_TYPE sf_mux = portMUX_INITIALIZER_UNLOCKED;
 static char sheets_err_msg[48] = {0};
@@ -1213,7 +1224,7 @@ static void dispatch_next_sf_job(void)
 
 bool knobby_scryfall_busy(void)
 {
-    if (sf_worker_busy || sheets_worker_busy || search_queue.queued || precache_head != precache_tail) return true;
+    if (sf_worker_busy || sheets_worker_busy || boot_wifi_busy || search_queue.queued || precache_head != precache_tail) return true;
     for (int i = 0; i < MAX_DISPLAY_PLAYERS; i++) {
         if (art_queue[i].queued) return true;
     }
@@ -1280,8 +1291,21 @@ void knobby_scryfall_process(void)
         if (sh.body) heap_caps_free(sh.body);
     }
 
-    /* Safely power down Wi-Fi once any in-flight TLS worker completes */
-    if (wifi_off_pending && !sf_worker_busy && !sheets_worker_busy) {
+    /* Drain completed boot Wi-Fi auto-connect */
+    sf_boot_wifi_done_t bw = {};
+    portENTER_CRITICAL(&sf_mux);
+    if (boot_wifi_done.pending) {
+        bw = boot_wifi_done;
+        boot_wifi_done.pending = false;
+    }
+    portEXIT_CRITICAL(&sf_mux);
+
+    if (bw.pending) {
+        knobby_on_boot_wifi_done(bw.connected, bw.ssid, bw.pass);
+    }
+
+    /* Safely power down Wi-Fi once any in-flight TLS/Wi-Fi worker completes */
+    if (wifi_off_pending && !sf_worker_busy && !sheets_worker_busy && !boot_wifi_busy) {
         wifi_off_pending = false;
         if (!knobby_net_active()) {
             WiFi.disconnect(true);
@@ -1314,14 +1338,15 @@ static bool ensure_sta_started(uint32_t timeout_ms)
 void knobby_wifi_set_enabled_esp(bool enabled, const char *ssid, const char *pass)
 {
     if (!enabled) {
-        /* Cancel pending background precache items so we don't start new TLS sockets */
+        /* Cancel pending background precache & boot auto-connect items */
+        boot_wifi_cancel = true;
         portENTER_CRITICAL(&sf_mux);
         precache_head = precache_tail;
         precache_running = false;
-        bool worker_running = (sf_worker_busy || sheets_worker_busy);
+        bool worker_running = (sf_worker_busy || sheets_worker_busy || boot_wifi_busy);
         portEXIT_CRITICAL(&sf_mux);
         if (worker_running) {
-            /* Defer WiFi.mode(WIFI_OFF) until the active Core 0 TLS task finishes */
+            /* Defer WiFi.mode(WIFI_OFF) until the active Core 0 task finishes */
             wifi_off_pending = true;
             return;
         }
@@ -1341,6 +1366,7 @@ void knobby_wifi_set_enabled_esp(bool enabled, const char *ssid, const char *pas
 
 void knobby_wifi_connect_esp(const char *ssid, const char *pass)
 {
+    boot_wifi_cancel = true;
     wifi_off_pending = false;
     if (!ensure_sta_started(1500)) return;
     if (WiFi.status() == WL_CONNECTED) {
@@ -1350,6 +1376,164 @@ void knobby_wifi_connect_esp(const char *ssid, const char *pass)
     if (ssid && ssid[0] != '\0') {
         WiFi.begin(ssid, pass ? pass : "");
     }
+}
+
+typedef struct {
+    int count;
+    knobby_wifi_cred_t creds[8];
+} boot_wifi_req_t;
+
+static void boot_wifi_task(void *arg)
+{
+    boot_wifi_req_t *req = (boot_wifi_req_t *)arg;
+    bool connected = false;
+    char matched_ssid[33] = {0};
+    char matched_pass[65] = {0};
+
+    if (req != NULL && req->count > 0 && !boot_wifi_cancel && !knobby_net_active()) {
+        boot_wifi_stage = 1; /* scanning */
+        if (ensure_sta_started(1500) && !boot_wifi_cancel && !knobby_net_active()) {
+            /* Scan visible APs and rank saved credentials by strongest RSSI */
+            int cand_idx[8];
+            int cand_rssi[8];
+            int cand_count = 0;
+
+            WiFi.scanDelete();
+            int n = WiFi.scanNetworks(false, false);
+            Serial.printf("[BOOT-WIFI] Scan found %d APs (saved=%d)\n", n, req->count);
+            if (n > 0) {
+                for (int i = 0; i < n; i++) {
+                    String ap_ssid = WiFi.SSID(i);
+                    if (ap_ssid.length() == 0) continue;
+                    int rssi = WiFi.RSSI(i);
+                    for (int s = 0; s < req->count; s++) {
+                        if (strcmp(req->creds[s].ssid, ap_ssid.c_str()) == 0) {
+                            int existing = -1;
+                            for (int c = 0; c < cand_count; c++) {
+                                if (cand_idx[c] == s) { existing = c; break; }
+                            }
+                            if (existing >= 0) {
+                                if (rssi > cand_rssi[existing]) cand_rssi[existing] = rssi;
+                            } else if (cand_count < 8) {
+                                cand_idx[cand_count] = s;
+                                cand_rssi[cand_count] = rssi;
+                                cand_count++;
+                            }
+                            break;
+                        }
+                    }
+                }
+                WiFi.scanDelete();
+                /* Sort matched known networks by strongest RSSI descending */
+                for (int a = 0; a < cand_count; a++) {
+                    for (int b = a + 1; b < cand_count; b++) {
+                        if (cand_rssi[b] > cand_rssi[a]) {
+                            int ti = cand_idx[a]; cand_idx[a] = cand_idx[b]; cand_idx[b] = ti;
+                            int tr = cand_rssi[a]; cand_rssi[a] = cand_rssi[b]; cand_rssi[b] = tr;
+                        }
+                    }
+                }
+            }
+
+            /* Fallback for hidden SSIDs or transient scan miss: try most-recent saved SSID */
+            if (cand_count == 0 && req->creds[0].ssid[0] != '\0') {
+                cand_idx[0] = 0;
+                cand_rssi[0] = -100;
+                cand_count = 1;
+            }
+
+            boot_wifi_stage = 2; /* connecting */
+            int max_tries = (cand_count > 3) ? 3 : cand_count;
+            for (int c = 0; c < max_tries && !connected && !boot_wifi_cancel && !knobby_net_active(); c++) {
+                const knobby_wifi_cred_t *cr = &req->creds[cand_idx[c]];
+                if (cr->ssid[0] == '\0') continue;
+                Serial.printf("[BOOT-WIFI] Trying '%s' (rssi=%d)...\n", cr->ssid, cand_rssi[c]);
+                WiFi.disconnect(false);
+                vTaskDelay(pdMS_TO_TICKS(100));
+                WiFi.begin(cr->ssid, cr->pass);
+                uint32_t t0 = millis();
+                while ((millis() - t0) < 9000UL && !boot_wifi_cancel && !knobby_net_active()) {
+                    if (WiFi.status() == WL_CONNECTED) {
+                        connected = true;
+                        snprintf(matched_ssid, sizeof(matched_ssid), "%s", cr->ssid);
+                        snprintf(matched_pass, sizeof(matched_pass), "%s", cr->pass);
+                        Serial.printf("[BOOT-WIFI] Connected to '%s' (%s)\n",
+                                      matched_ssid, WiFi.localIP().toString().c_str());
+                        break;
+                    }
+                    vTaskDelay(pdMS_TO_TICKS(200));
+                }
+            }
+        }
+    }
+
+    if (!connected && !knobby_net_active()) {
+        Serial.println("[BOOT-WIFI] No known network connected; radio OFF");
+        WiFi.disconnect(true);
+        WiFi.mode(WIFI_OFF);
+    }
+
+    if (req) heap_caps_free(req);
+
+    portENTER_CRITICAL(&sf_mux);
+    boot_wifi_stage = 0;
+    boot_wifi_busy = false;
+    boot_wifi_done.connected = connected;
+    snprintf(boot_wifi_done.ssid, sizeof(boot_wifi_done.ssid), "%s", matched_ssid);
+    snprintf(boot_wifi_done.pass, sizeof(boot_wifi_done.pass), "%s", matched_pass);
+    boot_wifi_done.pending = true;
+    portEXIT_CRITICAL(&sf_mux);
+
+    vTaskDelete(NULL);
+}
+
+bool knobby_wifi_boot_autoconnect_esp(const knobby_wifi_cred_t *creds, int count)
+{
+    if (!creds || count <= 0 || knobby_net_active()) return false;
+    portENTER_CRITICAL(&sf_mux);
+    if (boot_wifi_busy) {
+        portEXIT_CRITICAL(&sf_mux);
+        return false;
+    }
+    boot_wifi_busy = true;
+    boot_wifi_cancel = false;
+    boot_wifi_stage = 1;
+    boot_wifi_done.pending = false;
+    portEXIT_CRITICAL(&sf_mux);
+
+    boot_wifi_req_t *req = (boot_wifi_req_t *)heap_caps_malloc(sizeof(boot_wifi_req_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!req) {
+        portENTER_CRITICAL(&sf_mux);
+        boot_wifi_busy = false;
+        boot_wifi_stage = 0;
+        portEXIT_CRITICAL(&sf_mux);
+        return false;
+    }
+    memset(req, 0, sizeof(*req));
+    req->count = (count > 8) ? 8 : count;
+    for (int i = 0; i < req->count; i++) {
+        req->creds[i] = creds[i];
+    }
+
+    if (xTaskCreatePinnedToCore(boot_wifi_task, "boot_wifi", 4096, req, 1, NULL, 0) != pdPASS) {
+        heap_caps_free(req);
+        portENTER_CRITICAL(&sf_mux);
+        boot_wifi_busy = false;
+        boot_wifi_stage = 0;
+        portEXIT_CRITICAL(&sf_mux);
+        return false;
+    }
+    return true;
+}
+
+int knobby_wifi_boot_stage_esp(void)
+{
+    return boot_wifi_stage;
+}
+
+void knobby_wifi_boot_cancel_esp(void)
+{
+    boot_wifi_cancel = true;
 }
 
 int knobby_wifi_scan_esp(knobby_wifi_ap_t *out, int max_aps)

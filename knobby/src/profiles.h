@@ -97,6 +97,26 @@ void open_seat_editor(int seat);
 void open_wifi_setup_screen(void);
 bool wifi_is_enabled(void);
 void wifi_set_enabled(bool enabled);
+
+// ---------- boot auto-connect, stats sync & art cache ----------
+typedef enum {
+    BOOT_SYNC_NONE = 0,
+    BOOT_SYNC_WIFI_SCAN,
+    BOOT_SYNC_WIFI_CONNECT,
+    BOOT_SYNC_SHEETS,
+    BOOT_SYNC_ART,
+    BOOT_SYNC_OTA,
+    BOOT_SYNC_DONE,
+    BOOT_SYNC_OFFLINE,
+} boot_sync_stage_t;
+
+void profiles_start_boot_sync(void);
+void profiles_cancel_boot_sync(void);
+boot_sync_stage_t profiles_get_boot_sync_progress(char *label_out, size_t label_sz, int *pct_out);
+#if defined(SIMULATOR) || defined(__EMSCRIPTEN__)
+void profiles_sim_set_boot_sync(boot_sync_stage_t stage, int art_done, int art_total);
+#endif
+
 void match_setup_knob_players(int delta);
 bool profiles_handle_back(lv_obj_t *screen);
 void scryfall_fetch_for_seat(int seat, const char *card_name, const char *explicit_url);

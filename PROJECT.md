@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.50** (`KNOBBY_FW_VERSION_NUM 50`, `KNOBBY_FW_VERSION "v0.50"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.51** (`KNOBBY_FW_VERSION_NUM 51`, `KNOBBY_FW_VERSION "v0.51"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -173,6 +173,10 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.51**:
+  - **Boot Auto-Connect to Known Saved Wi-Fi (`knobby/knobby_scryfall.h/.cpp`):** On startup (`knob_gui()` → `profiles_start_boot_sync()`), a non-blocking Core 0 task (`boot_wifi_task`) scans nearby 2.4 GHz access points, matches them against all SPIFFS-saved networks (`MAX_SAVED_WIFIS = 8`), ranks matches by strongest RSSI (with hidden-SSID fallback to the last-used network), tries up to 3 candidates, and cleanly powers the Wi-Fi radio back off if no known network is reachable or if canceled by Host/Join ESP-NOW.
+  - **Automatic Serialized Boot Sync (`knobby/src/profiles.h/.c`, `knobby/knobby_ota.cpp`):** Immediately upon Wi-Fi connect, runs Google Sheets stats & decks sync → Scryfall commander art precaching (`profiles_precache_all_art()`, up to 128 images in PSRAM) → GitHub OTA manifest check (`knobby_ota_maybe_auto_check()`, guarded by `knobby_scryfall_busy()` so mbedTLS tasks never overlap on internal SRAM).
+  - **Game Select Sync Progress Pill (`knobby/src/welcome.c`):** Added `welcome_sync_pill` (`184×24` pill with animated progress bar and semantic stage colors at `y = 274..298`, zero overlap with MTG card, battery pill, OTA badge, or Settings) displaying live sync stages (`Finding Wi-Fi...` → `Connecting...` → `Syncing stats...` → `Caching art X/Y` → `Checking updates...` → `Synced!`) so players know to wait before starting a game; auto-hides after 4 s once complete. Added `--boot-sync` CLI flag and `Boot Sync Pill Preview` dropdown in `sim/`.
 - **v0.50**:
   - **ESP-NOW Rectangular Commander Table Perspective (`knobby/src/ui_mp.c`):** Switched ESP-NOW multiplayer from radial wedges to a true tabletop perspective where **every life total, name, and badge stays upright (`0°`, `ORIENTATION_MODE_ABSOLUTE`)** facing the player holding the knob, and the table rotates `0°` or `180°` so your side is always on the bottom with left/right/across/diagonal opponents matching real seats (4P 2×2 quadrants: `P1=BL`/`P4=BR` at `0°`, `P3=BL`/`P2=BR` flipped `180°`; 6P 3-on-3: bottom 3 at `0°`, top 3 flipped `180°`; 2P/3P/5P: local seat at bottom). Added `(YOU)` label on the local player's seat (`YOU` on 5P/6P) while keeping the 64×64 center Pass Turn / Menu hub and single-device layouts unchanged.
 - **v0.49**:

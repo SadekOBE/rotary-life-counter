@@ -20,6 +20,11 @@ void knobby_scryfall_init(void);
 void knobby_scryfall_process(void);
 bool knobby_scryfall_busy(void);
 
+typedef struct {
+    char ssid[33];
+    char pass[65];
+} knobby_wifi_cred_t;
+
 /* C bridges called by src/profiles.c on ESP32 hardware. */
 void knobby_wifi_set_enabled_esp(bool enabled, const char *ssid, const char *pass);
 void knobby_wifi_connect_esp(const char *ssid, const char *pass);
@@ -27,6 +32,10 @@ int  knobby_wifi_scan_esp(knobby_wifi_ap_t *out, int max_aps);
 bool knobby_wifi_is_connected_esp(void);
 int  knobby_wifi_status_esp(void);
 void knobby_wifi_ip_esp(char *out, int out_len);
+bool knobby_wifi_boot_autoconnect_esp(const knobby_wifi_cred_t *creds, int count);
+int  knobby_wifi_boot_stage_esp(void); /* 0=idle, 1=scanning, 2=connecting */
+void knobby_wifi_boot_cancel_esp(void);
+void knobby_on_boot_wifi_done(bool connected, const char *ssid, const char *pass);
 
 /* Reliable SPIFFS binary persistence for profiles_db_t. */
 bool knobby_spiffs_save_db(const void *data, size_t len);

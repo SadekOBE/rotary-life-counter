@@ -11,6 +11,7 @@
 #include "ui_player_menu.h"
 #include "knobby_kb.h"
 #include "welcome.h"
+#include "../knobby_ota.h"
 #include <stdlib.h>
 
 #ifdef __EMSCRIPTEN__
@@ -199,6 +200,14 @@ static bool match_recorded_this_game = false;
 static bool profiles_opened_from_setup = false;
 static bool stats_opened_from_home = false;
 static bool sheets_sync_in_flight = false;
+static boot_sync_stage_t boot_sync_stage = BOOT_SYNC_NONE;
+static bool boot_sync_launched = false;
+static uint32_t boot_sync_stage_tick = 0;
+#if defined(SIMULATOR) || defined(__EMSCRIPTEN__)
+static boot_sync_stage_t sim_boot_sync_stage = BOOT_SYNC_NONE;
+static int sim_boot_art_done = 0;
+static int sim_boot_art_total = 0;
+#endif
 static int selected_profile_idx = -1;
 
 // ---------- built-in Commander catalog ----------
@@ -3393,39 +3402,38 @@ static void json_append_escaped(char *dst, size_t cap, size_t *pos, const char *
     dst[*pos] = '\0';
 }
 
-static void event_sync_sheets(lv_event_t *e)
+static bool profiles_start_sheets_sync(bool silent)
 {
-    (void)e;
 #if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
     if (sheets_sync_in_flight) {
-        if (lbl_stats_summary != NULL) {
+        if (!silent && lbl_stats_summary != NULL) {
             lv_label_set_text(lbl_stats_summary, "Sync already in progress...");
             lv_obj_set_style_text_color(lbl_stats_summary, lv_color_hex(IOS_BLUE), 0);
         }
-        return;
+        return false;
     }
     if (!knobby_sheets_has_url()) {
-        if (lbl_stats_summary != NULL) {
+        if (!silent && lbl_stats_summary != NULL) {
             lv_label_set_text(lbl_stats_summary, "Set URL in sheets_config.h");
             lv_obj_set_style_text_color(lbl_stats_summary, lv_color_hex(IOS_ORANGE), 0);
         }
-        return;
+        return false;
     }
     if (!knobby_wifi_is_connected_esp()) {
-        if (db.wifi_ssid[0] != '\0') {
+        if (!silent && db.wifi_ssid[0] != '\0') {
             wifi_set_enabled(true);
         } else {
-            if (lbl_stats_summary != NULL) {
+            if (!silent && lbl_stats_summary != NULL) {
                 lv_label_set_text(lbl_stats_summary, "Connect Wi-Fi in Settings");
                 lv_obj_set_style_text_color(lbl_stats_summary, lv_color_hex(IOS_RED), 0);
             }
-            return;
+            return false;
         }
     }
 
     size_t cap = 32768U;
     char *json = (char *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!json) return;
+    if (!json) return false;
     size_t pos = 0;
     pos += (size_t)snprintf(json + pos, cap - pos, "{\"matches\":[");
 
@@ -3480,20 +3488,31 @@ static void event_sync_sheets(lv_event_t *e)
     }
     pos += (size_t)snprintf(json + pos, cap - pos, "]}");
 
-    if (knobby_sheets_sync_esp(json)) {
+    bool started = knobby_sheets_sync_esp(json);
+    if (started) {
         sheets_sync_in_flight = true;
-        if (lbl_stats_summary != NULL) {
+        if (!silent && lbl_stats_summary != NULL) {
             lv_label_set_text(lbl_stats_summary, "Syncing Google Sheets...");
             lv_obj_set_style_text_color(lbl_stats_summary, lv_color_hex(IOS_BLUE), 0);
         }
-    } else if (lbl_stats_summary != NULL) {
+    } else if (!silent && lbl_stats_summary != NULL) {
         char err_buf[48] = {0};
         knobby_sheets_last_error(err_buf, sizeof(err_buf));
         lv_label_set_text(lbl_stats_summary, err_buf[0] ? err_buf : "Sync busy - try again");
         lv_obj_set_style_text_color(lbl_stats_summary, lv_color_hex(IOS_ORANGE), 0);
     }
     heap_caps_free(json);
+    return started;
+#else
+    (void)silent;
+    return false;
 #endif
+}
+
+static void event_sync_sheets(lv_event_t *e)
+{
+    (void)e;
+    profiles_start_sheets_sync(false);
 }
 
 static char *next_pipe_field(char **cursor)
@@ -3621,6 +3640,21 @@ void knobby_on_sheets_sync_done(bool ok, const char *response_text)
 #endif
             lv_label_set_text(lbl_stats_summary, err_buf[0] ? err_buf : "Sheets sync failed");
             lv_obj_set_style_text_color(lbl_stats_summary, lv_color_hex(IOS_RED), 0);
+        }
+        if (boot_sync_stage == BOOT_SYNC_SHEETS) {
+            /* Even if Sheets sync failed, still cache any uncached local commanders & check OTA */
+            profiles_precache_all_art();
+            int done = 0, total = 0;
+            bool active = false;
+#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
+            knobby_scryfall_get_precache_progress(&done, &total, &active);
+#endif
+            if (active && total > 0) {
+                boot_sync_stage = BOOT_SYNC_ART;
+            } else {
+                boot_sync_stage = BOOT_SYNC_OTA;
+            }
+            boot_sync_stage_tick = lv_tick_get();
         }
         return;
     }
@@ -3806,6 +3840,10 @@ void knobby_on_sheets_sync_done(bool ok, const char *response_text)
                 lv_timer_resume(stats_precache_timer);
             }
             stats_precache_poll_cb(stats_precache_timer);
+        }
+        if (boot_sync_stage == BOOT_SYNC_SHEETS) {
+            boot_sync_stage = (active && total > 0) ? BOOT_SYNC_ART : BOOT_SYNC_OTA;
+            boot_sync_stage_tick = lv_tick_get();
         }
     }
 }
@@ -5178,6 +5216,255 @@ static void refresh_wifi_power_ui(void)
             lv_obj_set_style_text_color(lbl_wifi_status, lv_color_hex(IOS_SUBTEXT), 0);
         }
     }
+}
+
+void profiles_start_boot_sync(void)
+{
+    if (boot_sync_launched) return;
+    boot_sync_launched = true;
+#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
+    if (db_ptr == NULL) return;
+    if (net_sync_status() != NET_SYNC_OFF) return;
+
+    knobby_wifi_cred_t creds[MAX_SAVED_WIFIS];
+    int count = 0;
+    memset(creds, 0, sizeof(creds));
+
+    /* Put the last-used SSID first as fallback priority, then all other saved networks */
+    if (db.wifi_ssid[0] != '\0') {
+        snprintf(creds[count].ssid, sizeof(creds[count].ssid), "%s", db.wifi_ssid);
+        snprintf(creds[count].pass, sizeof(creds[count].pass), "%s", db.wifi_pass);
+        count++;
+    }
+    for (int i = 0; i < wifi_saved_db.count && i < MAX_SAVED_WIFIS && count < MAX_SAVED_WIFIS; i++) {
+        const char *s = wifi_saved_db.entries[i].ssid;
+        if (s[0] == '\0') continue;
+        bool dup = false;
+        for (int j = 0; j < count; j++) {
+            if (strcmp(creds[j].ssid, s) == 0) { dup = true; break; }
+        }
+        if (dup) continue;
+        snprintf(creds[count].ssid, sizeof(creds[count].ssid), "%s", s);
+        snprintf(creds[count].pass, sizeof(creds[count].pass), "%s", wifi_saved_db.entries[i].pass);
+        count++;
+    }
+
+    if (count == 0) return;
+
+    wifi_radio_enabled = true;
+    boot_sync_stage = BOOT_SYNC_WIFI_SCAN;
+    boot_sync_stage_tick = lv_tick_get();
+    if (!knobby_wifi_boot_autoconnect_esp(creds, count)) {
+        wifi_radio_enabled = false;
+        boot_sync_stage = BOOT_SYNC_NONE;
+    }
+    refresh_wifi_power_ui();
+#endif
+}
+
+void profiles_cancel_boot_sync(void)
+{
+    boot_sync_stage = BOOT_SYNC_NONE;
+#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
+    knobby_wifi_boot_cancel_esp();
+#endif
+}
+
+void knobby_on_boot_wifi_done(bool connected, const char *ssid, const char *pass)
+{
+    if (net_sync_status() != NET_SYNC_OFF) {
+        boot_sync_stage = BOOT_SYNC_NONE;
+        return;
+    }
+    if (!connected) {
+        wifi_radio_enabled = false;
+        wifi_connected_flag = false;
+        refresh_wifi_power_ui();
+        if (boot_sync_stage != BOOT_SYNC_NONE) {
+            boot_sync_stage = BOOT_SYNC_OFFLINE;
+            boot_sync_stage_tick = lv_tick_get();
+        }
+        return;
+    }
+
+    wifi_radio_enabled = true;
+    wifi_connected_flag = true;
+    if (ssid != NULL && ssid[0] != '\0') {
+        snprintf(wifi_ssid_buf, sizeof(wifi_ssid_buf), "%s", ssid);
+        snprintf(wifi_pass_buf, sizeof(wifi_pass_buf), "%s", pass ? pass : "");
+        if (db_ptr != NULL &&
+            (strcmp(db.wifi_ssid, ssid) != 0 || strcmp(db.wifi_pass, pass ? pass : "") != 0)) {
+            snprintf(db.wifi_ssid, sizeof(db.wifi_ssid), "%s", ssid);
+            snprintf(db.wifi_pass, sizeof(db.wifi_pass), "%s", pass ? pass : "");
+            wifi_creds_remember(db.wifi_ssid, db.wifi_pass);
+            profiles_save_storage();
+        }
+    }
+    refresh_wifi_power_ui();
+
+    if (boot_sync_stage == BOOT_SYNC_NONE) return;
+
+    /* Immediately sync Google Sheets stats/decks; on completion, precache art & check OTA */
+    if (profiles_start_sheets_sync(true)) {
+        boot_sync_stage = BOOT_SYNC_SHEETS;
+        boot_sync_stage_tick = lv_tick_get();
+    } else {
+        profiles_precache_all_art();
+        int done = 0, total = 0;
+        bool active = false;
+#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
+        knobby_scryfall_get_precache_progress(&done, &total, &active);
+#endif
+        boot_sync_stage = (active && total > 0) ? BOOT_SYNC_ART : BOOT_SYNC_OTA;
+        boot_sync_stage_tick = lv_tick_get();
+    }
+}
+
+#if defined(SIMULATOR) || defined(__EMSCRIPTEN__)
+void profiles_sim_set_boot_sync(boot_sync_stage_t stage, int art_done, int art_total)
+{
+    sim_boot_sync_stage = stage;
+    sim_boot_art_done = art_done;
+    sim_boot_art_total = art_total;
+}
+#endif
+
+boot_sync_stage_t profiles_get_boot_sync_progress(char *label_out, size_t label_sz, int *pct_out)
+{
+    if (label_out && label_sz > 0) label_out[0] = '\0';
+    if (pct_out) *pct_out = 0;
+
+    if (net_sync_status() != NET_SYNC_OFF) {
+        boot_sync_stage = BOOT_SYNC_NONE;
+        return BOOT_SYNC_NONE;
+    }
+
+#if defined(SIMULATOR) || defined(__EMSCRIPTEN__)
+    if (sim_boot_sync_stage != BOOT_SYNC_NONE) {
+        int pct = 0;
+        switch (sim_boot_sync_stage) {
+        case BOOT_SYNC_WIFI_SCAN:
+            pct = 15;
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_WIFI " Finding Wi-Fi...");
+            break;
+        case BOOT_SYNC_WIFI_CONNECT:
+            pct = 28;
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_WIFI " Connecting...");
+            break;
+        case BOOT_SYNC_SHEETS:
+            pct = 45;
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_REFRESH " Syncing stats...");
+            break;
+        case BOOT_SYNC_ART: {
+            int tot = (sim_boot_art_total > 0) ? sim_boot_art_total : 12;
+            int dn = (sim_boot_art_done < 0) ? 0 : (sim_boot_art_done > tot ? tot : sim_boot_art_done);
+            pct = 45 + (dn * 45) / tot;
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_IMAGE " Caching art %d/%d", dn, tot);
+            break;
+        }
+        case BOOT_SYNC_OTA:
+            pct = 94;
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_DOWNLOAD " Checking updates...");
+            break;
+        case BOOT_SYNC_DONE:
+            pct = 100;
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_OK " Synced!");
+            break;
+        case BOOT_SYNC_OFFLINE:
+            pct = 0;
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_WIFI " No known Wi-Fi");
+            break;
+        default:
+            return BOOT_SYNC_NONE;
+        }
+        if (pct_out) *pct_out = pct;
+        return sim_boot_sync_stage;
+    }
+    return BOOT_SYNC_NONE;
+#else
+    /* Live ESP32-S3 boot & background sync state progression */
+    if (boot_sync_stage == BOOT_SYNC_WIFI_SCAN || boot_sync_stage == BOOT_SYNC_WIFI_CONNECT) {
+        int st = knobby_wifi_boot_stage_esp();
+        if (st == 2) {
+            boot_sync_stage = BOOT_SYNC_WIFI_CONNECT;
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_WIFI " Connecting...");
+            if (pct_out) *pct_out = 25;
+        } else {
+            boot_sync_stage = BOOT_SYNC_WIFI_SCAN;
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_WIFI " Finding Wi-Fi...");
+            if (pct_out) *pct_out = 12;
+        }
+        return boot_sync_stage;
+    }
+
+    if (boot_sync_stage == BOOT_SYNC_SHEETS) {
+        if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_REFRESH " Syncing stats...");
+        if (pct_out) *pct_out = 40;
+        return BOOT_SYNC_SHEETS;
+    }
+
+    if (boot_sync_stage == BOOT_SYNC_ART) {
+        int done = 0, total = 0;
+        bool active = false;
+        knobby_scryfall_get_precache_progress(&done, &total, &active);
+        if (active && total > 0) {
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_IMAGE " Caching art %d/%d", done, total);
+            if (pct_out) *pct_out = 45 + (done * 45) / total;
+            return BOOT_SYNC_ART;
+        }
+        boot_sync_stage = BOOT_SYNC_OTA;
+        boot_sync_stage_tick = lv_tick_get();
+    }
+
+    if (boot_sync_stage == BOOT_SYNC_OTA) {
+        knobby_ota_maybe_auto_check();
+        if (knobby_ota_is_checking() || lv_tick_elaps(boot_sync_stage_tick) < 1200U) {
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_DOWNLOAD " Checking updates...");
+            if (pct_out) *pct_out = 94;
+            return BOOT_SYNC_OTA;
+        }
+        boot_sync_stage = BOOT_SYNC_DONE;
+        boot_sync_stage_tick = lv_tick_get();
+    }
+
+    if (boot_sync_stage == BOOT_SYNC_DONE) {
+        if (lv_tick_elaps(boot_sync_stage_tick) < 4000U) {
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_OK " Synced!");
+            if (pct_out) *pct_out = 100;
+            return BOOT_SYNC_DONE;
+        }
+        boot_sync_stage = BOOT_SYNC_NONE;
+        return BOOT_SYNC_NONE;
+    }
+
+    if (boot_sync_stage == BOOT_SYNC_OFFLINE) {
+        if (lv_tick_elaps(boot_sync_stage_tick) < 2500U) {
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_WIFI " No known Wi-Fi");
+            if (pct_out) *pct_out = 0;
+            return BOOT_SYNC_OFFLINE;
+        }
+        boot_sync_stage = BOOT_SYNC_NONE;
+        return BOOT_SYNC_NONE;
+    }
+
+    /* Also reflect manually-triggered Sheets sync or Art precache if user returns to Game Select */
+    if (sheets_sync_in_flight) {
+        if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_REFRESH " Syncing stats...");
+        if (pct_out) *pct_out = 40;
+        return BOOT_SYNC_SHEETS;
+    }
+    {
+        int done = 0, total = 0;
+        bool active = false;
+        knobby_scryfall_get_precache_progress(&done, &total, &active);
+        if (active && total > 0) {
+            if (label_out && label_sz) snprintf(label_out, label_sz, LV_SYMBOL_IMAGE " Caching art %d/%d", done, total);
+            if (pct_out) *pct_out = (done * 100) / total;
+            return BOOT_SYNC_ART;
+        }
+    }
+    return BOOT_SYNC_NONE;
+#endif
 }
 
 static void wifi_set_view_mode(bool show_scan)

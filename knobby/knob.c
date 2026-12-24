@@ -524,6 +524,7 @@ void knob_gui(void)
     knob_timer_init();
     knob_life_init();
     knob_intro_init();
+    profiles_start_boot_sync();
 }
 
 // ---------- knob event handler ----------

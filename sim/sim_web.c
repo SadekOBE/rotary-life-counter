@@ -253,7 +253,7 @@ EMSCRIPTEN_KEEPALIVE
 void web_set_ota_update(int enabled)
 {
     if (enabled) {
-        sim_set_ota_update("v0.51", "Simulated OTA update available");
+        sim_set_ota_update("v0.52", "Simulated OTA update available");
     } else {
         sim_set_ota_update(NULL, NULL);
     }
@@ -261,6 +261,17 @@ void web_set_ota_update(int enabled)
         open_welcome_game_screen();
     } else if (lv_scr_act() == screen_ota_update) {
         open_ota_screen();
+    }
+    lv_refr_now(NULL);
+}
+
+EMSCRIPTEN_KEEPALIVE
+void web_set_boot_sync_demo(int stage, int art_done, int art_total)
+{
+    if (stage < 0 || stage > BOOT_SYNC_OFFLINE) stage = 0;
+    profiles_sim_set_boot_sync((boot_sync_stage_t)stage, art_done, art_total);
+    if (lv_scr_act() == screen_welcome_game) {
+        open_welcome_game_screen();
     }
     lv_refr_now(NULL);
 }

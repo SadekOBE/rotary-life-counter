@@ -597,6 +597,16 @@ int main(int argc, char *argv[])
             sim_usb_connected = (atoi(argv[++i]) != 0);
         } else if (strcmp(argv[i], "--ota-update") == 0 && i + 1 < argc) {
             sim_set_ota_update(argv[++i], NULL);
+        } else if (strcmp(argv[i], "--boot-sync") == 0 && i + 1 < argc) {
+            const char *st = argv[++i];
+            if (strcmp(st, "wifi") == 0)         profiles_sim_set_boot_sync(BOOT_SYNC_WIFI_SCAN, 0, 0);
+            else if (strcmp(st, "connect") == 0) profiles_sim_set_boot_sync(BOOT_SYNC_WIFI_CONNECT, 0, 0);
+            else if (strcmp(st, "sheets") == 0)  profiles_sim_set_boot_sync(BOOT_SYNC_SHEETS, 0, 0);
+            else if (strcmp(st, "art") == 0)     profiles_sim_set_boot_sync(BOOT_SYNC_ART, 5, 12);
+            else if (strcmp(st, "ota") == 0)     profiles_sim_set_boot_sync(BOOT_SYNC_OTA, 0, 0);
+            else if (strcmp(st, "done") == 0)    profiles_sim_set_boot_sync(BOOT_SYNC_DONE, 0, 0);
+            else if (strcmp(st, "offline") == 0) profiles_sim_set_boot_sync(BOOT_SYNC_OFFLINE, 0, 0);
+            else                                 profiles_sim_set_boot_sync(BOOT_SYNC_NONE, 0, 0);
         } else if (strcmp(argv[i], "--random-counters") == 0) {
             do_random_counters = 1;
         } else if (strcmp(argv[i], "--random-log") == 0) {

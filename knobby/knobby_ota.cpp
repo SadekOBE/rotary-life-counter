@@ -19,6 +19,7 @@
 #include "board_detect.h"
 #include "ota_config.h"
 #include "knobby_ota.h"
+#include "knobby_scryfall.h"
 
 static portMUX_TYPE ota_mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -425,6 +426,7 @@ void knobby_ota_maybe_auto_check(void)
     if (ota_auto_checked_this_boot) return;
     if (!knobby_ota_has_manifest_url()) return;
     if (WiFi.status() != WL_CONNECTED) return;
+    if (knobby_scryfall_busy()) return;
     knobby_ota_check_now();
 }
 
