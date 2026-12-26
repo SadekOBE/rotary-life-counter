@@ -1,5 +1,5 @@
 #include "damage_log.h"
-#include "ff6_theme.h"
+#include "../../core/ff6_theme.h"
 #include "game.h"
 
 // ---------- data ----------

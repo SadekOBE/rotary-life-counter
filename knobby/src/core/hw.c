@@ -1,9 +1,9 @@
 #include "hw.h"
 #include "storage.h"
 #include "net_sync.h"
-#include "../knobby_leds.h"
-#include "../knobby_audio.h"
-#include "../knobby_haptics.h"
+#include "../../knobby_leds.h"
+#include "../../knobby_audio.h"
+#include "../../knobby_haptics.h"
 #include "driver/ledc.h"
 #include "esp_sleep.h"
 

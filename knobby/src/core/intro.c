@@ -1,10 +1,10 @@
 #include "intro.h"
 #include <string.h>
-#include "../knobby_haptics.h"
+#include "../../knobby_haptics.h"
 
 #if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include <esp_heap_caps.h>
-#include "../knobby_intro_gif.h"
+#include "../../knobby_intro_gif.h"
 #else
 #include <stdlib.h>
 static inline int knobby_intro_gif_frame_count(void) { return 0; }

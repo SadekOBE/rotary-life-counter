@@ -1,9 +1,9 @@
 #include "game_mode.h"
-#include "ff6_theme.h"
-#include "storage.h"
-#include "settings.h"
+#include "../../core/ff6_theme.h"
+#include "../../core/storage.h"
+#include "../../core/settings.h"
 #include "ui_mp.h"
-#include "net_sync.h"
+#include "../../core/net_sync.h"
 
 // Forward declarations
 extern void reset_all_values(void);

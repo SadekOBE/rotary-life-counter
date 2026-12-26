@@ -28,7 +28,7 @@ endif
 
 CFLAGS    := -Wall -Wno-unused-function \
              -DLV_CONF_INCLUDE_SIMPLE -DSIMULATOR=1 \
-             -I. -Iesp_stubs -I$(LVGL_PATH) -I$(LVGL_PATH)/src -I$(KNOBBY) -I$(KNOBBY)/src \
+             -I. -Iesp_stubs -I$(LVGL_PATH) -I$(LVGL_PATH)/src -I$(KNOBBY) -I$(KNOBBY)/src -I$(KNOBBY)/src/core -I$(KNOBBY)/src/mods/mtg \
              -O2 -g -MMD -MP
 
 LDFLAGS   := -lm
@@ -39,20 +39,21 @@ GUI_LDFLAGS := $(SDL_LDFLAGS) $(LDFLAGS)
 
 # ---- Source files ----
 
+# Recursive wildcard helper
+rwildcard = $(wildcard $1$2) $(foreach d,$(wildcard $1*),$(call rwildcard,$d/,$2))
+
 # Top-level knobby files
 KNOBBY_TOP_SRCS := $(KNOBBY)/knob.c $(KNOBBY)/board_pins.c
 
-# Source files in src/
-KNOBBY_SRC_SRCS := $(addprefix $(KNOBBY)/src/, \
-	ui_1p.c ui_mp.c ui_player_menu.c profiles.c knobby_kb.c settings.c \
-	welcome.c intro.c timer.c game.c damage_log.c \
-	game_mode.c rename.c dice.c hw.c storage.c mana.c)
+# Auto-discovered core + isolated game mod sources under knobby/src/
+CORE_SRCS := $(call rwildcard,$(KNOBBY)/src/core/,*.c)
+MOD_SRCS  := $(call rwildcard,$(KNOBBY)/src/mods/,*.c)
+KNOBBY_SRC_SRCS := $(CORE_SRCS) $(MOD_SRCS)
 
 # Sim files
 SIM_SRCS := sim_main.c sim_stubs.c
 
 # LVGL sources (recursive wildcard)
-rwildcard = $(wildcard $1$2) $(foreach d,$(wildcard $1*),$(call rwildcard,$d/,$2))
 LVGL_SRCS := $(call rwildcard,$(LVGL_PATH)/src/,*.c)
 
 FONT_SRCS := $(wildcard $(KNOBBY)/src/fonts/*.c)
@@ -65,7 +66,7 @@ ALL_OBJS_WEB := $(foreach src,$(ALL_SRCS_WEB),$(call web_obj_name,$(src)))
 
 WEB_CFLAGS := -Wall -Wno-unused-function \
               -DLV_CONF_INCLUDE_SIMPLE -DSIMULATOR=1 \
-              -I. -Iesp_stubs -I$(LVGL_PATH) -I$(LVGL_PATH)/src -I$(KNOBBY) -I$(KNOBBY)/src \
+              -I. -Iesp_stubs -I$(LVGL_PATH) -I$(LVGL_PATH)/src -I$(KNOBBY) -I$(KNOBBY)/src -I$(KNOBBY)/src/core -I$(KNOBBY)/src/mods/mtg \
               -O2 -MMD -MP
 
 ALL_SRCS := $(SIM_SRCS) $(KNOBBY_TOP_SRCS) $(KNOBBY_SRC_SRCS) $(FONT_SRCS) $(LVGL_SRCS)

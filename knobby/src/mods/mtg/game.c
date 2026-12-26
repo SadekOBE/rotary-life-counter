@@ -1,17 +1,17 @@
 #include "ui_mp.h"
 #include "game.h"
-#include "../knobby_haptics.h"
-#include "../knobby_audio.h"
-#include "storage.h"
+#include "../../../knobby_haptics.h"
+#include "../../../knobby_audio.h"
+#include "../../core/storage.h"
 #include "damage_log.h"
 #include "esp_random.h"
 #if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
 #include "esp_timer.h"
 #endif
-#include "net_sync.h"
+#include "../../core/net_sync.h"
 #include "profiles.h"
-#include "welcome.h"
-#include "hw.h"
+#include "../../core/welcome.h"
+#include "../../core/hw.h"
 #include "timer.h"
 // Forward declarations for UI refresh (defined in screen modules)
 extern void refresh_player_ui(void);

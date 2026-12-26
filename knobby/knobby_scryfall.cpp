@@ -34,7 +34,7 @@
 #include "knobby_web_bridge.h"
 
 extern "C" {
-#include "src/profiles.h"
+#include "src/mods/mtg/profiles.h"
 }
 
 #define SF_ART_W              180

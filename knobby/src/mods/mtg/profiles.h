@@ -1,7 +1,7 @@
 #ifndef _PROFILES_H
 #define _PROFILES_H
 
-#include "types.h"
+#include "../../core/types.h"
 
 #define MAX_SAVED_PROFILES      12
 #define MAX_PROFILE_COMMANDERS  15

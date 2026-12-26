@@ -1,7 +1,7 @@
 #ifndef _GAME_H
 #define _GAME_H
 
-#include "types.h"
+#include "../../core/types.h"
 
 typedef enum {
 	COUNTER_TYPE_COMMANDER_TAX = 0,

@@ -1,5 +1,5 @@
 #include "dice.h"
-#include "ff6_theme.h"
+#include "../../core/ff6_theme.h"
 #include "game.h"
 #include "esp_random.h"
 

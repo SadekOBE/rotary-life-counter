@@ -12,7 +12,7 @@
 #include <lvgl.h>
 #include "hal/lv_hal.h"
 #include "knob.h"
-#include "src/hw.h"
+#include "src/core/hw.h"
 #include "knobby_net.h"
 #include "knobby_scryfall.h"
 #include "knobby_haptics.h"
@@ -21,7 +21,7 @@
 #include "knobby_ota.h"
 #include "knobby_web_bridge.h"
 extern "C" {
-#include "src/profiles.h"
+#include "src/mods/mtg/profiles.h"
 }
 
 static const float BATTERY_DIVIDER_RATIO = 2.0f;

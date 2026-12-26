@@ -1,7 +1,7 @@
 #ifndef _TIMER_H
 #define _TIMER_H
 
-#include "types.h"
+#include "../../core/types.h"
 
 // ---------- screens ----------
 extern lv_obj_t *screen_timer_menu;

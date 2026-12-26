@@ -1,5 +1,5 @@
 #include "mana.h"
-#include "ff6_theme.h"
+#include "../../core/ff6_theme.h"
 #include <string.h>
 #include <stdio.h>
 

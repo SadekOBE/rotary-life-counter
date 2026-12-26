@@ -15,6 +15,7 @@ void build_welcome_screens(void);
 void open_welcome_game_screen(void);
 void open_welcome_mode_screen(void);
 void open_welcome_join_screen(void);
+void welcome_carousel_step(int delta);
 bool welcome_handle_back(lv_obj_t *screen);
 void welcome_auto_enter_table_from_host(void);
 

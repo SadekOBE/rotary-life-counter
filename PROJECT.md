@@ -50,18 +50,17 @@ A **single auto-detecting ESP32-S3 binary** runs on both supported hardware revi
 | `knobby/knobby.ino` | Arduino entry point, setup/loop, dynamic 80/240 MHz CPU scaling, idle/activity loop. |
 | `knobby/board_detect.c/.h`, `board_pins.c` | Runtime dual-board I2C probe (`K518` vs `K718`) and pin tables. |
 | `knobby/knobby_ota.h/.cpp`, `ota_config.h` | Firmware version macros, GitHub manifest checker, HTTPS pull-OTA, local HTTP push-OTA. |
-| `knobby/knobby_net.h/.cpp`, `src/net_sync.h` | ESP-NOW table multiplayer transport, state/commander/art packets, TX power & beacon tuning. |
+| `knobby/knobby_net.h/.cpp`, `src/core/net_sync.h` | ESP-NOW table multiplayer transport, state/commander/art packets, TX power & beacon tuning. |
 | `knobby/knobby_scryfall.h/.cpp`, `sheets_config.h` | Wi-Fi HTTP/HTTPS worker, Scryfall card search + art JPEG/PNG download (`stb_image.h`), PSRAM pre-cache queue (`MAX_PRECACHE_QUEUE = 128`), Google Sheets POST client. |
 | `knobby/knobby_audio.h/.cpp`, `knobby_sfx_data.h` | Native ESP32-S3 I2S PCM WAV SFX player (PCM5100A on K718, 22.05 kHz mono upsampled 2× to 44.1 kHz stereo, priority-aware preemption, safe no-op on K518). |
 | `knobby/knobby_haptics.h/.cpp` | Native TI DRV2605 driver (LRA on K518, ERM on K718). |
 | `knobby/knobby_leds.h/.cpp` | Native RMT WS2812B 13-LED ring driver (K718 only). |
-| `knobby/src/game.c/.h` | Core match state, life/commander damage, turn tracking, first-player roulette, elimination order, turn-order calculation, ESP-NOW state apply/commit. |
-| `knobby/src/profiles.c/.h` | Player profiles, saved commanders, borrowed-deck handling, match history (`db`), Overall Stats UI, Google Sheets response parser (`knobby_on_sheets_sync_done`), pre-cache trigger. |
-| `knobby/src/ui_mp.c/.h`, `ui_1p.c`, `ui_player_menu.c` | Multiplayer/1P LVGL UI, seat cards, commander art rendering, win celebration. |
-| `knobby/src/welcome.c/.h`, `game_mode.c`, `settings.c` | Landing/game-select (with live battery pill)/host/join flow, player count & timer setup (`host_setup_pending`), Wi-Fi/OTA/battery/settings screens. |
-| `knobby/src/storage.c/.h`, `types.h` | NVS settings persistence and SPIFFS binary DB save/load. |
-| `knobby/lv_conf.h`, `src/fonts/` | LVGL 8.3.11 config and enabled fonts. |
-| `sim/` (`sim_main.c`, `sim_sdl2.c`, `sim_stubs.c/.h`, `Makefile`) | Dual-board (`--board k518` / `--board k718`) headless screenshot & interactive SDL2 simulator sharing the real C firmware UI, including K718 13-LED WS2812B bezel rendering, I2S audio/volume & LRA/ERM haptic simulation, USB charging, and OTA banner flags. |
+| `knobby/knob.c/.h` | Top-level LVGL UI bootstrap, global rotary/swipe/touch routing, and generic dispatch to `game_registry`. |
+| `knobby/src/core/` | Shared platform core: `game_registry.c/.h` (`game_mod_t` plugin registry), `welcome.c/.h` (dial-scrollable Home Screen game carousel, battery pill, boot sync pill), `settings.c/.h`, `hw.c/.h`, `storage.c/.h`, `knobby_kb.c/.h`, `intro.c/.h`, `types.h`, `ff6_theme.h`, `ff6_sprites.h`, `bolas_boot_img.h`, `net_sync.h`. |
+| `knobby/src/mods/mtg/` | Isolated **Magic: The Gathering** game mod: `mtg_mod.c/.h` (`game_mod_t` descriptor & Home emblem), `game.c/.h`, `profiles.c/.h`, `ui_mp.c/.h`, `ui_1p.c/.h`, `ui_player_menu.c/.h`, `game_mode.c/.h`, `timer.c/.h`, `mana.c/.h`, `dice.c/.h`, `damage_log.c/.h`, `rename.c/.h`. |
+| `knobby/src/mods/README.md` | Developer guide & checklist for adding new isolated game mods under `knobby/src/mods/<game>/`. |
+| `knobby/lv_conf.h`, `src/fonts/` | LVGL 8.3.11 config and shared enabled fonts. |
+| `sim/` (`sim_main.c`, `sim_sdl2.c`, `sim_web.c`, `sim_stubs.c/.h`, `Makefile`) | Dual-board (`--board k518` / `--board k718`) headless, SDL2 desktop, and Emscripten WASM simulator sharing the real C firmware UI; `Makefile` auto-discovers `knobby/src/core/*.c` and `knobby/src/mods/*/*.c`. |
 
 ---
 
@@ -112,6 +111,11 @@ A **single auto-detecting ESP32-S3 binary** runs on both supported hardware revi
 - `MAX_PRECACHE_QUEUE = 128` allocated in PSRAM (`knobby_scryfall.cpp`). `precache_art_t` and `precache_q` **must** remain declared above `knobby_scryfall_init()`.
 - **Enabled LVGL Montserrat Fonts (`knobby/lv_conf.h`)**: ONLY `12`, `14`, `16`, `22`, `32` (plus custom files in `knobby/src/fonts/`: bold `36/44/56/116`, regular `48`, mana icons `16`). Using any other `lv_font_montserrat_*` size (e.g., `10`, `18`, `20`, `24`) will fail to compile. Note: custom `lv_font_montserrat_bold_56` is a numeric subset (`space, +, -, 0-9, =`) and does **not** contain `%`; use `lv_font_montserrat_32` (or `12/14/16/22`) whenever rendering `%` or text.
 - **External Libraries**: None beyond ESP32 Core `3.3.12` built-ins, already-installed libraries (`lvgl 8.3.11`, `ESP32_IO_Expander`, `ESP32_Display_Panel`, `esp-lib-utils`, `TJpg_Decoder`), and single-header `stb_image.h` (`https://raw.githubusercontent.com/nothings/stb/master/stb_image.h`).
+
+### 4.5 Multi-Game Mod Architecture (`src/core/` + `src/mods/<game>/`)
+- **Plugin Registry (`knobby/src/core/game_registry.h/.c`)**: Each game registers a `game_mod_t` descriptor in `game_registry_register_all()` with its unique `game_mod_id_t`, display name, accent color, Home Screen symbol builder (`build_symbol`), screen ownership check (`owns_screen`), lifecycle (`init`, `enter`, `exit`, `on_reset`), and input/routing hooks (`on_knob`, `on_swipe`, `on_back`, `is_gameplay_screen`, `on_gameplay_wake`, `suppress_touch_click_sfx`, `on_boot_sync`).
+- **Home Screen Dial Carousel (`knobby/src/core/welcome.c/.h`)**: `screen_welcome_game` renders registered games dynamically. Turning the rotary dial on `screen_welcome_game` scrolls through games via `welcome_carousel_step()`; `<`/`>` chevron arrows and multi-dot indicators appear automatically when `game_registry_count() > 1`.
+- **Strict Isolation**: Updating or adding a game under `knobby/src/mods/<game>/` never requires modifying MTG (`knobby/src/mods/mtg/`). Each new game mod uses its own SPIFFS file (`/mod_<id>.dat`), its own NVS namespace (`"rlc_<id>"`), and lazy-built LVGL screens in `enter()` to conserve RAM. Both `arduino-cli` (recursive `knobby/src/`) and `sim/Makefile` auto-discover `knobby/src/mods/*/*.c`.
 
 ---
 
@@ -173,6 +177,9 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **Unreleased (post-v0.56 — Docs & Multi-Game Architecture Foundation)**:
+  - **Modular `src/core/` + `src/mods/<game>/` Architecture (`knobby/src/core/game_registry.h/.c`, `knobby/src/core/welcome.c/.h`, `knobby/src/mods/mtg/mtg_mod.h/.c`, `knobby/src/mods/README.md`, `knobby/knob.c`, `sim/Makefile`):** Separated shared hardware/UI/storage core from Magic: The Gathering (`knobby/src/mods/mtg/`) behind a `game_mod_t` plugin registry. Upgraded `screen_welcome_game` into a rotary-dial-scrollable game carousel with per-game symbol rendering, accent glow, multi-dot indicator, and auto-shown `<`/`>` chevrons when >1 game is registered. Updated `knob.c` for generic mod dispatch and `sim/Makefile` for automatic recursive discovery of `src/core/*.c` and `src/mods/*/*.c` (zero MTG behavioral or SPIFFS layout changes).
+  - **README Rewrite (`README.md`):** Updated product branding to **Rotary Life Counter**, documented all current features (production ESP-NOW Device Sync, Scryfall commander art caching, Chess Clock / Blitz / Turn Stopwatch timers, Google Sheets match/deck/turn-order stats sync, Host Phone Join Web App, dual K518/K718 support, live GitHub Pages simulator), updated custom-partition `arduino-cli` build commands, and credited the original Knobby project at the end.
 - **v0.56**:
   - **Uncapped `vTaskDelay()` Freeze/Stall Fix (`knobby/knobby.ino`):** Fixed the single-device freeze / delayed sporadic knob input after boot sync (when Wi-Fi powered off and idle LVGL timers were paused/scaled up to 60 s). Whenever `loop()` took the non-light-sleep `else` branch (e.g., while click SFX audio played, while `iot_knob_is_active()`, or while plugged into USB), `time_till_next` (15–60 s or `LV_NO_TIMER_READY`) was passed uncapped to `vTaskDelay()`, which cannot be woken by GPIO interrupts and froze `loop()` for 15–60 s while knob turns buffered in the background. `vTaskDelay()` is now always capped (`4 ms` during active knob/touch/wake-hold, `12 ms` during audio/USB/Phone Bridge, `45 ms` fallback, minimum `1 ms`), and light-sleep timer wakeup is capped to `60 s`.
 - **v0.55**:

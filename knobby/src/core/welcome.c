@@ -4,21 +4,22 @@
  *   3) Join & Seat Picker (discovers host, lets player claim seat P1..P6) */
 
 #include "welcome.h"
+#include "game_registry.h"
 #include "ff6_theme.h"
-#include "game.h"
+#include "../mods/mtg/game.h"
 #include "hw.h"
 #include "net_sync.h"
-#include "profiles.h"
+#include "../mods/mtg/profiles.h"
 #include "storage.h"
-#include "ui_mp.h"
-#include "ui_1p.h"
+#include "../mods/mtg/ui_mp.h"
+#include "../mods/mtg/ui_1p.h"
 #include "settings.h"
 #include <stdio.h>
 #include <string.h>
 
-#include "../knobby_haptics.h"
-#include "../knobby_leds.h"
-#include "../knobby_ota.h"
+#include "../../knobby_haptics.h"
+#include "../../knobby_leds.h"
+#include "../../knobby_ota.h"
 
 lv_obj_t *screen_welcome_game = NULL;
 lv_obj_t *screen_welcome_mode = NULL;
@@ -42,7 +43,13 @@ static lv_obj_t *welcome_batt_lbl      = NULL;
 static lv_obj_t *welcome_sync_pill     = NULL;
 static lv_obj_t *welcome_sync_bar      = NULL;
 static lv_obj_t *welcome_sync_lbl      = NULL;
-static lv_obj_t *welcome_page_dot      = NULL;
+static lv_obj_t *welcome_page_dot      = NULL; /* Carousel dot bar container */
+static lv_obj_t *welcome_game_hdr      = NULL;
+static lv_obj_t *welcome_game_cards[GAME_MOD_MAX];
+static lv_obj_t *welcome_game_dots[GAME_MOD_MAX];
+static lv_obj_t *welcome_prev_btn      = NULL;
+static lv_obj_t *welcome_next_btn      = NULL;
+static int       welcome_carousel_idx  = 0;
 static lv_timer_t *welcome_ota_timer   = NULL;
 
 /* ---------- Helpers ---------- */
@@ -56,21 +63,6 @@ static void style_welcome_bg(lv_obj_t *scr)
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(scr, 0, 0);
     lv_obj_set_scrollbar_mode(scr, LV_SCROLLBAR_MODE_OFF);
-}
-
-static void add_mana_dot(lv_obj_t *parent, lv_coord_t x, lv_coord_t y,
-                         uint32_t fill_hex, uint32_t rim_hex)
-{
-    lv_obj_t *dot = lv_obj_create(parent);
-    lv_obj_remove_style_all(dot);
-    lv_obj_set_size(dot, 16, 16);
-    lv_obj_set_pos(dot, x, y);
-    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(dot, lv_color_hex(fill_hex), 0);
-    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(dot, 2, 0);
-    lv_obj_set_style_border_color(dot, lv_color_hex(rim_hex), 0);
-    lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE);
 }
 
 /* ---------- Events ---------- */
@@ -333,11 +325,79 @@ static void cb_open_settings_from_welcome(lv_event_t *e)
     open_settings_from_welcome();
 }
 
-static void cb_select_mtg(lv_event_t *e)
+static void welcome_carousel_refresh(void)
 {
-    (void)e;
+    int count = game_registry_count();
+    if (count <= 0) return;
+    if (welcome_carousel_idx < 0 || welcome_carousel_idx >= count) {
+        welcome_carousel_idx = 0;
+    }
+
+    const game_mod_t *cur = game_registry_get(welcome_carousel_idx);
+    uint32_t accent = (cur != NULL && cur->accent_hex != 0) ? cur->accent_hex : FF6_CYAN;
+
+    if (welcome_game_hdr != NULL) {
+        if (count > 1 && cur != NULL && cur->short_name != NULL && cur->short_name[0] != '\0') {
+            lv_label_set_text(welcome_game_hdr, cur->short_name);
+            lv_obj_set_style_text_color(welcome_game_hdr, lv_color_hex(accent), 0);
+        } else {
+            lv_label_set_text(welcome_game_hdr, "SELECT GAME");
+            lv_obj_set_style_text_color(welcome_game_hdr, lv_color_hex(FF6_CYAN), 0);
+        }
+    }
+
+    for (int i = 0; i < count && i < GAME_MOD_MAX; i++) {
+        if (welcome_game_cards[i] != NULL) {
+            if (i == welcome_carousel_idx) {
+                lv_obj_clear_flag(welcome_game_cards[i], LV_OBJ_FLAG_HIDDEN);
+            } else {
+                lv_obj_add_flag(welcome_game_cards[i], LV_OBJ_FLAG_HIDDEN);
+            }
+        }
+        if (welcome_game_dots[i] != NULL) {
+            bool active = (i == welcome_carousel_idx);
+            lv_obj_set_size(welcome_game_dots[i], active ? 8 : 6, active ? 8 : 6);
+            lv_obj_set_style_bg_color(welcome_game_dots[i],
+                active ? lv_color_hex(accent) : lv_color_hex(0x475569), 0);
+        }
+    }
+
+    if (welcome_prev_btn != NULL) {
+        if (count > 1) lv_obj_clear_flag(welcome_prev_btn, LV_OBJ_FLAG_HIDDEN);
+        else           lv_obj_add_flag(welcome_prev_btn, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (welcome_next_btn != NULL) {
+        if (count > 1) lv_obj_clear_flag(welcome_next_btn, LV_OBJ_FLAG_HIDDEN);
+        else           lv_obj_add_flag(welcome_next_btn, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+void welcome_carousel_step(int delta)
+{
+    int count = game_registry_count();
+    if (count <= 1 || delta == 0) return;
+    welcome_carousel_idx = (welcome_carousel_idx + delta) % count;
+    if (welcome_carousel_idx < 0) welcome_carousel_idx += count;
+    welcome_carousel_refresh();
+}
+
+static void cb_carousel_step_btn(lv_event_t *e)
+{
+    int delta = (int)(intptr_t)lv_event_get_user_data(e);
     knobby_haptics_play(HAPTIC_TICK);
-    open_welcome_mode_screen();
+    welcome_carousel_step(delta);
+}
+
+static void cb_select_active_game(lv_event_t *e)
+{
+    int idx = (int)(intptr_t)lv_event_get_user_data(e);
+    const game_mod_t *mod = game_registry_get(idx);
+    if (mod == NULL) return;
+    knobby_haptics_play(HAPTIC_TICK);
+    game_registry_set_active(mod);
+    if (mod->enter != NULL) {
+        mod->enter();
+    }
 }
 
 static void cb_mode_back(lv_event_t *e)
@@ -591,17 +651,17 @@ static lv_obj_t *make_mode_btn(lv_obj_t *parent, const char *title, const char *
 
 void build_welcome_screens(void)
 {
-    /* ---- 1. Game Selection Screen (icon-only; MTG card back) ---- */
+    /* ---- 1. Game Selection Home Screen (dial-scrollable game carousel) ---- */
     screen_welcome_game = lv_obj_create(NULL);
     style_welcome_bg(screen_welcome_game);
 
-    lv_obj_t *hdr = lv_label_create(screen_welcome_game);
-    lv_label_set_text(hdr, "SELECT GAME");
-    lv_obj_set_style_text_font(hdr, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(hdr, lv_color_hex(FF6_CYAN), 0);
-    lv_obj_align(hdr, LV_ALIGN_TOP_MID, 0, 40);
+    welcome_game_hdr = lv_label_create(screen_welcome_game);
+    lv_label_set_text(welcome_game_hdr, "SELECT GAME");
+    lv_obj_set_style_text_font(welcome_game_hdr, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(welcome_game_hdr, lv_color_hex(FF6_CYAN), 0);
+    lv_obj_align(welcome_game_hdr, LV_ALIGN_TOP_MID, 0, 40);
 
-    /* Battery life pill (below header, above MTG card; tap opens full Battery screen) */
+    /* Battery life pill (below header, above game emblem; tap opens full Battery screen) */
     welcome_batt_pill = lv_btn_create(screen_welcome_game);
     lv_obj_remove_style_all(welcome_batt_pill);
     lv_obj_set_size(welcome_batt_pill, 92, 22);
@@ -622,64 +682,87 @@ void build_welcome_screens(void)
     lv_obj_set_style_text_color(welcome_batt_lbl, lv_color_hex(0x98989F), 0);
     lv_obj_center(welcome_batt_lbl);
 
-    /* MTG Card Back Icon Button (118 x 166) */
-    lv_obj_t *mtg_card = lv_btn_create(screen_welcome_game);
-    lv_obj_remove_style_all(mtg_card);
-    lv_obj_set_size(mtg_card, 118, 166);
-    lv_obj_center(mtg_card);
-    lv_obj_set_style_radius(mtg_card, 12, 0);
-    lv_obj_set_style_bg_color(mtg_card, lv_color_hex(0x14100D), 0);
-    lv_obj_set_style_bg_opa(mtg_card, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(mtg_card, 3, 0);
-    lv_obj_set_style_border_color(mtg_card, lv_color_hex(FF6_CYAN), 0);
-    lv_obj_set_style_shadow_width(mtg_card, 18, 0);
-    lv_obj_set_style_shadow_color(mtg_card, lv_color_hex(FF6_CYAN), 0);
-    lv_obj_set_style_shadow_opa(mtg_card, LV_OPA_40, 0);
-    lv_obj_add_event_cb(mtg_card, cb_select_mtg, LV_EVENT_CLICKED, NULL);
+    /* Left / Right carousel chevron buttons (shown automatically when 2+ games are registered) */
+    welcome_prev_btn = lv_btn_create(screen_welcome_game);
+    lv_obj_remove_style_all(welcome_prev_btn);
+    lv_obj_set_size(welcome_prev_btn, 36, 54);
+    lv_obj_align(welcome_prev_btn, LV_ALIGN_CENTER, -92, 0);
+    lv_obj_set_ext_click_area(welcome_prev_btn, 8);
+    lv_obj_add_event_cb(welcome_prev_btn, cb_carousel_step_btn, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
+    {
+        lv_obj_t *l = lv_label_create(welcome_prev_btn);
+        lv_label_set_text(l, LV_SYMBOL_LEFT);
+        lv_obj_set_style_text_font(l, &lv_font_montserrat_22, 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(FF6_SUBTEXT), 0);
+        lv_obj_center(l);
+    }
 
-    /* Leather brown inner border */
-    lv_obj_t *leather = lv_obj_create(mtg_card);
-    lv_obj_remove_style_all(leather);
-    lv_obj_set_size(leather, 102, 150);
-    lv_obj_center(leather);
-    lv_obj_set_style_radius(leather, 8, 0);
-    lv_obj_set_style_bg_color(leather, lv_color_hex(0x6B3E22), 0);
-    lv_obj_set_style_bg_grad_color(leather, lv_color_hex(0x3D2111), 0);
-    lv_obj_set_style_bg_grad_dir(leather, LV_GRAD_DIR_VER, 0);
-    lv_obj_set_style_bg_opa(leather, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(leather, 2, 0);
-    lv_obj_set_style_border_color(leather, lv_color_hex(0xC99852), 0);
-    lv_obj_clear_flag(leather, LV_OBJ_FLAG_CLICKABLE);
+    welcome_next_btn = lv_btn_create(screen_welcome_game);
+    lv_obj_remove_style_all(welcome_next_btn);
+    lv_obj_set_size(welcome_next_btn, 36, 54);
+    lv_obj_align(welcome_next_btn, LV_ALIGN_CENTER, 92, 0);
+    lv_obj_set_ext_click_area(welcome_next_btn, 8);
+    lv_obj_add_event_cb(welcome_next_btn, cb_carousel_step_btn, LV_EVENT_CLICKED, (void *)(intptr_t)+1);
+    {
+        lv_obj_t *l = lv_label_create(welcome_next_btn);
+        lv_label_set_text(l, LV_SYMBOL_RIGHT);
+        lv_obj_set_style_text_font(l, &lv_font_montserrat_22, 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(FF6_SUBTEXT), 0);
+        lv_obj_center(l);
+    }
 
-    /* Central classic MTG oval medallion */
-    lv_obj_t *oval = lv_obj_create(leather);
-    lv_obj_remove_style_all(oval);
-    lv_obj_set_size(oval, 82, 122);
-    lv_obj_center(oval);
-    lv_obj_set_style_radius(oval, 41, 0);
-    lv_obj_set_style_bg_color(oval, lv_color_hex(0x8F6238), 0);
-    lv_obj_set_style_bg_grad_color(oval, lv_color_hex(0x5A361A), 0);
-    lv_obj_set_style_bg_grad_dir(oval, LV_GRAD_DIR_VER, 0);
-    lv_obj_set_style_bg_opa(oval, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(oval, 2, 0);
-    lv_obj_set_style_border_color(oval, lv_color_hex(0xE0B76A), 0);
-    lv_obj_clear_flag(oval, LV_OBJ_FLAG_CLICKABLE);
+    /* Build one 118x166 emblem card per registered game mod */
+    memset(welcome_game_cards, 0, sizeof(welcome_game_cards));
+    memset(welcome_game_dots, 0, sizeof(welcome_game_dots));
+    int mod_count = game_registry_count();
+    for (int i = 0; i < mod_count && i < GAME_MOD_MAX; i++) {
+        const game_mod_t *mod = game_registry_get(i);
+        if (mod == NULL) continue;
+        uint32_t accent = (mod->accent_hex != 0) ? mod->accent_hex : FF6_CYAN;
 
-    /* Classic 5-color WUBRG mana pentagon inside the oval (82x122, center ~33,53 for 16px dots) */
-    add_mana_dot(oval, 31, 30, 0xF6F2DC, 0xD4C89A); /* White (top) */
-    add_mana_dot(oval, 53, 47, 0x2D8CEB, 0x9AD2FF); /* Blue  (upper-right) */
-    add_mana_dot(oval, 45, 74, 0x241F29, 0x9EA4B0); /* Black (lower-right) */
-    add_mana_dot(oval, 17, 74, 0xE0463A, 0xFF9E94); /* Red   (lower-left) */
-    add_mana_dot(oval,  9, 47, 0x2C9E54, 0x8EF0AE); /* Green (upper-left) */
+        lv_obj_t *card = lv_btn_create(screen_welcome_game);
+        lv_obj_remove_style_all(card);
+        lv_obj_set_size(card, 118, 166);
+        lv_obj_center(card);
+        lv_obj_set_style_radius(card, 12, 0);
+        lv_obj_set_style_bg_color(card, lv_color_hex(0x14100D), 0);
+        lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(card, 3, 0);
+        lv_obj_set_style_border_color(card, lv_color_hex(accent), 0);
+        lv_obj_set_style_shadow_width(card, 18, 0);
+        lv_obj_set_style_shadow_color(card, lv_color_hex(accent), 0);
+        lv_obj_set_style_shadow_opa(card, LV_OPA_40, 0);
+        lv_obj_add_event_cb(card, cb_select_active_game, LV_EVENT_CLICKED, (void *)(intptr_t)i);
 
-    /* Page dot indicator (future game carousel ready; hidden while sync pill is active) */
+        if (mod->build_symbol != NULL) {
+            mod->build_symbol(card);
+        }
+        welcome_game_cards[i] = card;
+    }
+
+    /* Page dot bar (hidden while boot sync progress pill is active) */
     welcome_page_dot = lv_obj_create(screen_welcome_game);
     lv_obj_remove_style_all(welcome_page_dot);
-    lv_obj_set_size(welcome_page_dot, 8, 8);
+    lv_obj_set_size(welcome_page_dot, LV_SIZE_CONTENT, 10);
     lv_obj_align(welcome_page_dot, LV_ALIGN_BOTTOM_MID, 0, -64);
-    lv_obj_set_style_radius(welcome_page_dot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(welcome_page_dot, lv_color_hex(FF6_CYAN), 0);
-    lv_obj_set_style_bg_opa(welcome_page_dot, LV_OPA_COVER, 0);
+    lv_obj_set_flex_flow(welcome_page_dot, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(welcome_page_dot, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(welcome_page_dot, 6, 0);
+    lv_obj_clear_flag(welcome_page_dot, LV_OBJ_FLAG_CLICKABLE);
+
+    for (int i = 0; i < mod_count && i < GAME_MOD_MAX; i++) {
+        lv_obj_t *dot = lv_obj_create(welcome_page_dot);
+        lv_obj_remove_style_all(dot);
+        lv_obj_set_size(dot, 8, 8);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(dot, lv_color_hex(FF6_CYAN), 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+        welcome_game_dots[i] = dot;
+    }
+
+    welcome_carousel_idx = 0;
+    welcome_carousel_refresh();
 
     /* Boot & background sync progress pill (between MTG card y=263 and Settings y=304) */
     welcome_sync_pill = lv_obj_create(screen_welcome_game);

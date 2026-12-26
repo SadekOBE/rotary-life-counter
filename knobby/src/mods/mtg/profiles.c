@@ -1,18 +1,18 @@
 #include "profiles.h"
-#include "ff6_theme.h"
+#include "../../core/ff6_theme.h"
 #include "game.h"
-#include "settings.h"
-#include "net_sync.h"
+#include "../../core/settings.h"
+#include "../../core/net_sync.h"
 #include "timer.h"
 #include "game_mode.h"
-#include "storage.h"
+#include "../../core/storage.h"
 #include "ui_1p.h"
 #include "ui_mp.h"
 #include "ui_player_menu.h"
-#include "knobby_kb.h"
-#include "welcome.h"
-#include "../knobby_ota.h"
-#include "../knobby_web_bridge.h"
+#include "../../core/knobby_kb.h"
+#include "../../core/welcome.h"
+#include "../../../knobby_ota.h"
+#include "../../../knobby_web_bridge.h"
 #include "extra/libs/qrcode/qrcodegen.h"
 #include <stdlib.h>
 
@@ -21,7 +21,7 @@
 #elif !defined(SIMULATOR)
 #include "nvs_flash.h"
 #include "nvs.h"
-#include "../knobby_scryfall.h"
+#include "../../../knobby_scryfall.h"
 #include <esp_heap_caps.h>
 #endif
 

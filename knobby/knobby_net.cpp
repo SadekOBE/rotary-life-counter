@@ -15,7 +15,7 @@
 #include "knobby_web_bridge.h"
 
 extern "C" {
-#include "src/net_sync.h"
+#include "src/core/net_sync.h"
 }
 
 #define KNOBBY_NET_MAGIC            0x4B4E4259u /* "KNBY" */

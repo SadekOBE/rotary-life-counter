@@ -1,13 +1,13 @@
 #include "ui_1p.h"
-#include "ff6_theme.h"
-#include "ff6_sprites.h"
-#include "settings.h"
+#include "../../core/ff6_theme.h"
+#include "../../core/ff6_sprites.h"
+#include "../../core/settings.h"
 #include "ui_mp.h"
 #include "ui_player_menu.h"
 #include "game.h"
 #include "timer.h"
-#include "storage.h"
-#include "hw.h"
+#include "../../core/storage.h"
+#include "../../core/hw.h"
 #include "profiles.h"
 
 // ---------- screens ----------

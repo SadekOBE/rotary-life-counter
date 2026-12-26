@@ -1,7 +1,7 @@
 #include "timer.h"
 #include "game.h"
-#include "storage.h"
-#include "settings.h"
+#include "../../core/storage.h"
+#include "../../core/settings.h"
 
 // Forward declarations
 extern lv_obj_t *screen_1p;

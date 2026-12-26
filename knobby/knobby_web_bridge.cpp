@@ -31,8 +31,8 @@
 #include "knobby_scryfall.h"
 
 extern "C" {
-#include "src/net_sync.h"
-#include "src/storage.h"
+#include "src/core/net_sync.h"
+#include "src/core/storage.h"
 }
 
 #define BRIDGE_MAGIC          0x4B574231u /* "KWB1" */

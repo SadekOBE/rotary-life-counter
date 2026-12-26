@@ -1,12 +1,12 @@
 #include "rename.h"
-#include "ff6_theme.h"
+#include "../../core/ff6_theme.h"
 #include "ui_mp.h"
 #include "ui_player_menu.h"
 #include "ui_1p.h"
 #include "game.h"
-#include "storage.h"
-#include "net_sync.h"
-#include "knobby_kb.h"
+#include "../../core/storage.h"
+#include "../../core/net_sync.h"
+#include "../../core/knobby_kb.h"
 #include <string.h>
 
 // ---------- screens ----------

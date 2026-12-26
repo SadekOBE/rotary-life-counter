@@ -1,23 +1,15 @@
-#include "src/types.h"
-#include "src/hw.h"
-#include "src/storage.h"
-#include "src/game.h"
-#include "src/timer.h"
-#include "src/intro.h"
-#include "src/ui_1p.h"
-#include "src/ui_mp.h"
-#include "src/ui_player_menu.h"
-#include "src/settings.h"
-#include "src/game_mode.h"
-#include "src/damage_log.h"
-#include "src/rename.h"
-#include "src/profiles.h"
-#include "src/welcome.h"
+#include "src/core/types.h"
+#include "src/core/hw.h"
+#include "src/core/storage.h"
+#include "src/core/intro.h"
+#include "src/core/settings.h"
+#include "src/core/welcome.h"
+#include "src/core/game_registry.h"
+#include "src/mods/mtg/profiles.h" /* screen_wifi_setup (shared Wi-Fi setup screen) */
 #include "knobby_haptics.h"
 #include "knobby_audio.h"
 
 // ---------- swipe state ----------
-static lv_obj_t *previous_screen = NULL;
 static lv_obj_t *swipe_hint = NULL;
 static lv_obj_t *swipe_hint_icon = NULL;
 static volatile bool swipe_up_pending = false;
@@ -60,8 +52,11 @@ void knob_notify_swipe_right(void)
 
 static bool is_player_screen(lv_obj_t *screen)
 {
-    return screen == screen_1p ||
-           screen == screen_multiplayer;
+    const game_mod_t *mod = game_registry_find_owner(screen);
+    if (mod != NULL && mod->is_gameplay_screen != NULL) {
+        return mod->is_gameplay_screen(screen);
+    }
+    return false;
 }
 
 bool knob_is_gameplay_screen(void)
@@ -71,8 +66,9 @@ bool knob_is_gameplay_screen(void)
 
 void knob_on_gameplay_wake(void)
 {
-    if (lv_scr_act() == screen_multiplayer) {
-        refresh_multiplayer_ui();
+    const game_mod_t *mod = game_registry_find_owner(lv_scr_act());
+    if (mod != NULL && mod->on_gameplay_wake != NULL) {
+        mod->on_gameplay_wake();
     }
 }
 
@@ -306,89 +302,40 @@ void knob_swipe_hint_update(int start_x, int start_y, int cur_x, int cur_y)
     lv_obj_move_foreground(swipe_hint);
 }
 
-static void open_menu_for_screen(lv_obj_t *screen)
-{
-    if (is_player_screen(screen)) {
-        previous_screen = screen;
-        open_quad_menu();
-    }
-}
-
 static void handle_back_navigation(lv_obj_t *screen);
 
 static void handle_swipe_navigation(knob_swipe_direction_t direction, lv_obj_t *screen)
 {
-    if (screen == NULL) return;
+    if (screen == NULL || direction == KNOB_SWIPE_NONE) return;
 
-    if (direction == KNOB_SWIPE_NONE) return;
+    const game_mod_t *mod = game_registry_find_owner(screen);
+    if (mod != NULL && mod->on_swipe != NULL && mod->on_swipe(screen, direction)) {
+        return;
+    }
 
-    if (screen == screen_multiplayer && ui_mp_combat_modal_active()) {
-        ui_mp_combat_close();
-    } else if (screen == screen_multiplayer && ui_mp_counter_modal_active()) {
-        ui_mp_counter_modal_close();
-    } else if (is_player_screen(screen)) {
-        open_menu_for_screen(screen);
-    } else if (direction == KNOB_SWIPE_LEFT || direction == KNOB_SWIPE_DOWN) {
+    if (direction == KNOB_SWIPE_LEFT || direction == KNOB_SWIPE_DOWN) {
         handle_back_navigation(screen);
     }
 }
 
 static void handle_back_navigation(lv_obj_t *screen)
 {
-    if (screen == screen_quad_menu && previous_screen != NULL) {
-        refresh_multiplayer_ui();
-        lv_scr_load(previous_screen);
-    } else if (screen == screen_tools_menu) {
-        lv_scr_load(screen_quad_menu);
-    } else if (settings_handle_back(screen)) {
-        /* settings pages and their sub-screens (brightness, battery) */
-    } else if (screen == screen_timer_menu) {
-        lv_scr_load(screen_tools_menu);
-    } else if (screen == screen_damage_log) {
-        lv_scr_load(screen_tools_menu);
-    } else if (screen == screen_select) {
-        back_to_main();
-    } else if (screen == screen_damage) {
-        damage_cancel();
-        open_select_screen();
-    } else if (screen == screen_game_mode_menu) {
-        lv_scr_load(screen_quad_menu);
-    } else if (screen == screen_custom_life) {
-        refresh_game_mode_menu_ui();
-        lv_scr_load(screen_game_mode_menu);
-    } else if (profiles_handle_back(screen)) {
-        /* handled by pre-match table setup / seat editor / match detail */
-    } else if (screen == screen_player_menu || screen == screen_eliminated_player_menu) {
-        back_to_main();
-    } else if (screen == screen_profiles_menu) {
-        open_player_menu(menu_player);
-    } else if (screen == screen_commander_picker) {
-        open_profiles_menu();
-    } else if (screen == screen_commander_custom) {
-        open_commander_picker();
-    } else if (screen == screen_stats || screen == screen_stats_overall) {
-        lv_scr_load(screen_tools_menu);
-    } else if (screen == screen_stats_winner) {
-        open_stats_screen();
-    } else if (screen == screen_wifi_setup) {
-        lv_scr_load(settings_pages[settings_item_page("wifi-setup")]);
-    } else if (welcome_handle_back(screen)) {
+    if (screen == NULL) return;
+
+    if (settings_handle_back(screen)) {
         return;
-    } else if (screen == screen_match_setup) {
-        open_welcome_mode_screen();
-    } else if (screen == screen_player_name) {
-        if (!name_screen_handle_back())
-            open_player_menu(menu_player);
-    } else if (screen == screen_counter_menu) {
-        open_player_menu(menu_player);
-    } else if (screen == screen_counter_edit) {
-        open_counter_menu();
-    } else if (screen == screen_player_all_damage) {
-        open_player_menu(menu_player);
-    } else if (screen == screen_player_color_menu) {
-        open_player_menu(menu_player);
-    } else if (screen == screen_player_color_picker) {
-        load_screen_if_needed(screen_player_color_menu);
+    }
+    if (screen == screen_wifi_setup) {
+        lv_scr_load(settings_pages[settings_item_page("wifi-setup")]);
+        return;
+    }
+    if (welcome_handle_back(screen)) {
+        return;
+    }
+
+    const game_mod_t *mod = game_registry_find_owner(screen);
+    if (mod != NULL && mod->on_back != NULL) {
+        mod->on_back(screen);
     }
 }
 
@@ -400,82 +347,9 @@ void knob_go_back(void)
 // ---------- reset ----------
 void reset_all_values(void)
 {
-    bool had_1p_timer = (turn_ui_visible || turn_timer_enabled);
-    knob_life_reset();
-
-    brightness_percent = nvs_get_brightness();
-    brightness_apply();
-
-    turn_timer_reset();
-    if (had_1p_timer) {
-        turn_timer_start_fresh();
-    }
-
-    refresh_main_ui();
-    refresh_select_ui();
-    refresh_damage_ui();
-    refresh_settings_ui();
-    refresh_multiplayer_ui();
-
-    refresh_rename_ui();
-    refresh_all_damage_ui();
-    refresh_counter_edit_ui();
-
-    start_player_selection_animation();
-}
-
-
-/* Recompute the effective display rotation whenever a player-scoped menu
-   screen loads or unloads, so menus can face the acting player (menu
-   facing setting). The callback is idempotent; hooking both events covers
-   every navigation path in and out. */
-static void menu_facing_screen_event(lv_event_t *e)
-{
-    (void)e;
-    menu_facing_refresh();
-}
-
-static void gameplay_screen_loaded_event(lv_event_t *e)
-{
-    (void)e;
-    timers_resume_from_menu();
-}
-
-static void gameplay_screen_unloaded_event(lv_event_t *e)
-{
-    (void)e;
-    timers_pause_for_menu();
-}
-
-static void menu_facing_hook_screens(void)
-{
-    lv_obj_t *scoped[] = {
-        screen_player_menu, screen_eliminated_player_menu,
-        screen_player_all_damage, screen_counter_menu, screen_counter_edit,
-        screen_player_color_menu, screen_player_color_picker,
-        screen_profiles_menu, screen_profile_decks, screen_commander_picker, screen_commander_custom,
-        screen_player_name, screen_select, screen_damage,
-    };
-    size_t i;
-
-    for (i = 0; i < sizeof(scoped) / sizeof(scoped[0]); i++) {
-        lv_obj_add_event_cb(scoped[i], menu_facing_screen_event,
-                            LV_EVENT_SCREEN_LOADED, NULL);
-        lv_obj_add_event_cb(scoped[i], menu_facing_screen_event,
-                            LV_EVENT_SCREEN_UNLOADED, NULL);
-    }
-
-    if (screen_multiplayer != NULL) {
-        lv_obj_add_event_cb(screen_multiplayer, gameplay_screen_loaded_event,
-                            LV_EVENT_SCREEN_LOADED, NULL);
-        lv_obj_add_event_cb(screen_multiplayer, gameplay_screen_unloaded_event,
-                            LV_EVENT_SCREEN_UNLOADED, NULL);
-    }
-    if (screen_1p != NULL) {
-        lv_obj_add_event_cb(screen_1p, gameplay_screen_loaded_event,
-                            LV_EVENT_SCREEN_LOADED, NULL);
-        lv_obj_add_event_cb(screen_1p, gameplay_screen_unloaded_event,
-                            LV_EVENT_SCREEN_UNLOADED, NULL);
+    const game_mod_t *mod = game_registry_active();
+    if (mod != NULL && mod->on_reset != NULL) {
+        mod->on_reset();
     }
 }
 
@@ -486,57 +360,38 @@ void knob_gui(void)
     display_apply_rotation(nvs_get_display_rotation());
     ensure_swipe_hint();
 
-    profiles_init();
     build_intro_screen();
     lv_scr_load(screen_intro);
     lv_refr_now(NULL);
     scr_display_on();
     brightness_apply();
-    build_timer_menu_screen();
-    build_main_screen();
-    build_multiplayer_screen();
-    build_player_menu_screen();
-    build_eliminated_player_menu_screen();
-    build_rename_screen();
-    build_all_damage_screen();
-    build_counter_menu_screen();
-    build_counter_edit_screen();
-    build_player_color_menu_screen();
-    build_player_color_picker_screen();
-    build_select_screen();
-    build_damage_screen();
+
+    /* Core device settings & utility screens */
     build_settings_screen();
     build_volume_screen();
     build_battery_screen();
     build_rotate_screen();
     build_table_sync_screen();
-    build_damage_log_screen();
-    build_quad_menus();
-    build_game_mode_menu_screen();
-    build_custom_life_screen();
-    build_profiles_screens();
-    build_stats_screen();
-    build_welcome_screens();
-    build_match_setup_screen();
-    build_wifi_setup_screen();
     build_ota_screen();
-    menu_facing_hook_screens();
 
-    refresh_main_ui();
-    refresh_multiplayer_ui();
+    /* Register and initialize all installed game mods under knobby/src/mods/ */
+    game_registry_init_all();
 
-    refresh_rename_ui();
-    refresh_select_ui();
-    refresh_damage_ui();
-    refresh_all_damage_ui();
-    refresh_counter_edit_ui();
+    /* Build Home Screen game carousel using registered game mods */
+    build_welcome_screens();
+
     refresh_settings_ui();
     refresh_volume_ui();
 
-    knob_timer_init();
-    knob_life_init();
     knob_intro_init();
-    profiles_start_boot_sync();
+
+    /* Trigger boot sync hooks for registered mods */
+    for (int i = 0; i < game_registry_count(); i++) {
+        const game_mod_t *mod = game_registry_get(i);
+        if (mod != NULL && mod->on_boot_sync != NULL) {
+            mod->on_boot_sync();
+        }
+    }
 }
 
 // ---------- knob event handler ----------
@@ -548,11 +403,12 @@ static void handle_knob_event(knob_event_t k)
     int dir = (k == KNOB_LEFT) ? -1 : ((k == KNOB_RIGHT) ? 1 : 0);
     int step = dir;
 
+    lv_obj_t *scr = lv_scr_act();
     bool was_dimmed = activity_kick();
-    bool on_gameplay = is_player_screen(lv_scr_act());
+    bool on_gameplay = is_player_screen(scr);
     if (!on_gameplay && in_undim_grace()) return;
-    if (was_dimmed && lv_scr_act() == screen_multiplayer) {
-        refresh_multiplayer_ui();
+    if (was_dimmed && on_gameplay) {
+        knob_on_gameplay_wake();
     }
 
     if (dir != 0) {
@@ -577,113 +433,59 @@ static void handle_knob_event(knob_event_t k)
         knobby_haptics_play((step == 5 || step == -5) ? HAPTIC_TICK_FIRM : HAPTIC_TICK);
     }
 
-    if (lv_scr_act() == screen_intro)
-    {
+    if (scr == screen_intro) {
         return;
     }
-    else if (lv_scr_act() == screen_1p)
-    {
-        selection_set_single(0);
-        if (step != 0) change_player_life(step);
+
+    /* Home Screen Game Carousel: scroll between installed games with the dial */
+    if (scr == screen_welcome_game) {
+        if (dir != 0 && game_registry_count() > 1) {
+            welcome_carousel_step(dir);
+            knobby_audio_play(SFX_MENU_NAV);
+        }
+        return;
     }
-    else if (lv_scr_act() == screen_damage)
-    {
-        if (step != 0) add_damage_to_selected_enemy(step);
-    }
-    else if (lv_scr_act() == screen_settings)
-    {
+
+    /* Core hardware & settings screens */
+    if (scr == screen_settings) {
         if (k == KNOB_LEFT)      change_brightness(-1);
         else if (k == KNOB_RIGHT) change_brightness(+1);
         if (dir != 0) knobby_audio_play(SFX_MENU_NAV);
         refresh_settings_ui();
+        return;
     }
-    else if (lv_scr_act() == screen_volume)
-    {
+    if (scr == screen_volume) {
         if (k == KNOB_LEFT)      change_volume(-5);
         else if (k == KNOB_RIGHT) change_volume(+5);
         if (dir != 0) knobby_audio_play(SFX_MENU_NAV);
         refresh_volume_ui();
+        return;
     }
-    else if (lv_scr_act() == screen_rotate)
-    {
+    if (scr == screen_rotate) {
         if (k == KNOB_LEFT)      change_display_rotation(-1);
         else if (k == KNOB_RIGHT) change_display_rotation(+1);
         if (dir != 0) knobby_audio_play(SFX_MENU_NAV);
+        return;
     }
-    else if (lv_scr_act() == screen_multiplayer)
-    {
-        if (ui_mp_combat_modal_active()) {
-            if (step != 0) ui_mp_combat_knob_delta(step);
-        } else if (ui_mp_counter_modal_active()) {
-            if (step != 0) ui_mp_counter_modal_knob_delta(step);
-        } else {
-            if (step != 0) change_player_life(step);
-        }
-    }
-    else if (lv_scr_act() == screen_player_all_damage)
-    {
-        if (step != 0) change_all_damage(step);
-    }
-    else if (lv_scr_act() == screen_custom_life)
-    {
-        if (step != 0) {
-            change_custom_life(step);
-            knobby_audio_play(SFX_MENU_NAV);
-        }
-    }
-    else if (lv_scr_act() == screen_counter_edit)
-    {
-        if (step != 0) change_counter_edit(step);
-        refresh_counter_edit_ui();
-    }
-    else if (lv_scr_act() == screen_damage_log)
-    {
-        if (k == KNOB_LEFT)      damage_log_select_prev();
-        else if (k == KNOB_RIGHT) damage_log_select_next();
-        if (dir != 0) knobby_audio_play(SFX_MENU_NAV);
-    }
-    else if (lv_scr_act() == screen_player_name)
-    {
-        if (k == KNOB_LEFT)      mru_select_prev();
-        else if (k == KNOB_RIGHT) mru_select_next();
-        if (dir != 0) knobby_audio_play(SFX_MENU_NAV);
-    }
-    else if (lv_scr_act() == screen_player_color_picker)
-    {
-        if (k == KNOB_LEFT)      change_player_color(-1);
-        else if (k == KNOB_RIGHT) change_player_color(+1);
-        if (dir != 0) knobby_audio_play(SFX_MENU_NAV);
-    }
-    else if (lv_scr_act() == screen_sleep_charge)
-    {
+    if (scr == screen_sleep_charge) {
         if (k == KNOB_LEFT || k == KNOB_RIGHT) exit_sleep_charge_screen();
+        return;
     }
-    else if (lv_scr_act() == screen_stats || lv_scr_act() == screen_stats_overall)
-    {
-        if (k == KNOB_LEFT)       stats_knob_scroll(-1);
-        else if (k == KNOB_RIGHT) stats_knob_scroll(+1);
-        if (dir != 0) knobby_audio_play(SFX_MENU_NAV);
-    }
-    else if (lv_scr_act() == screen_profiles_menu ||
-             lv_scr_act() == screen_profile_decks ||
-             lv_scr_act() == screen_commander_picker ||
-             lv_scr_act() == screen_seat_editor ||
-             lv_scr_act() == screen_commander_custom ||
-             lv_scr_act() == screen_wifi_setup)
-    {
+    if (scr == screen_wifi_setup) {
         if (k == KNOB_LEFT)       profiles_knob_scroll(-1);
         else if (k == KNOB_RIGHT) profiles_knob_scroll(+1);
         if (dir != 0) knobby_audio_play(SFX_MENU_NAV);
+        return;
     }
-    else if (lv_scr_act() == screen_match_setup)
-    {
-        if (k == KNOB_LEFT)      match_setup_knob_players(-1);
-        else if (k == KNOB_RIGHT) match_setup_knob_players(+1);
-        if (dir != 0) knobby_audio_play(SFX_MENU_NAV);
+
+    /* Active / owning game mod handles all of its own screens */
+    const game_mod_t *mod = game_registry_find_owner(scr);
+    if (mod != NULL && mod->on_knob != NULL && mod->on_knob(scr, k, dir, step)) {
+        return;
     }
-    else if (k == KNOB_LEFT || k == KNOB_RIGHT)
-    {
-        /* Settings pages: knob flips between pages (no-op elsewhere) */
+
+    /* Fallback: core Settings pages flip between pages on dial turn */
+    if (k == KNOB_LEFT || k == KNOB_RIGHT) {
         if (settings_knob_page(k == KNOB_RIGHT ? +1 : -1)) {
             knobby_audio_play(SFX_MENU_NAV);
         }
@@ -696,15 +498,19 @@ void knob_on_touch_click(void)
     lv_obj_t *act = lv_indev_get_obj_act();
 
     if (scr == NULL || act == NULL || act == scr) return;
-    if (scr == screen_intro || scr == screen_1p ||
-        scr == screen_multiplayer || scr == screen_sleep_charge) {
+    if (scr == screen_intro || scr == screen_sleep_charge) {
+        return;
+    }
+    const game_mod_t *mod = game_registry_find_owner(scr);
+    if (mod != NULL && mod->suppress_touch_click_sfx != NULL &&
+        mod->suppress_touch_click_sfx(scr)) {
         return;
     }
     knobby_audio_play(SFX_MENU_NAV);
 }
 
-/* Producer: runs in the encoder esp_timer task, possibly on the other
-   core. Single-producer/single-consumer ring — only this side writes head,
+/* Producer: runs in the encoder task, possibly on the other core.
+   Single-producer/single-consumer ring — only this side writes head,
    only the consumer writes tail. On overflow the new detent is dropped
    rather than advancing the consumer's tail (which would race it). */
 void knob_change(knob_event_t k)
