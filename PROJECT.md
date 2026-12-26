@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.55** (`KNOBBY_FW_VERSION_NUM 55`, `KNOBBY_FW_VERSION "v0.55"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.56** (`KNOBBY_FW_VERSION_NUM 56`, `KNOBBY_FW_VERSION "v0.56"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -173,6 +173,8 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.56**:
+  - **Uncapped `vTaskDelay()` Freeze/Stall Fix (`knobby/knobby.ino`):** Fixed the single-device freeze / delayed sporadic knob input after boot sync (when Wi-Fi powered off and idle LVGL timers were paused/scaled up to 60 s). Whenever `loop()` took the non-light-sleep `else` branch (e.g., while click SFX audio played, while `iot_knob_is_active()`, or while plugged into USB), `time_till_next` (15–60 s or `LV_NO_TIMER_READY`) was passed uncapped to `vTaskDelay()`, which cannot be woken by GPIO interrupts and froze `loop()` for 15–60 s while knob turns buffered in the background. `vTaskDelay()` is now always capped (`4 ms` during active knob/touch/wake-hold, `12 ms` during audio/USB/Phone Bridge, `45 ms` fallback, minimum `1 ms`), and light-sleep timer wakeup is capped to `60 s`.
 - **v0.55**:
   - **Light-Sleep GPIO ISR Storm & Crash Hotfix (`knobby/bidi_switch_knob.c/.h`, `knobby/knobby.ino`, `knobby/scr_st77916.h`, `knobby/knobby_audio.cpp`, `knobby/src/profiles.c`):** Fixed the `v0.54` crash triggered in single-device mode after boot sync finished when turning the rotary dial (e.g., adjusting player count on `screen_match_setup`). `gpio_wakeup_enable(..., GPIO_INTR_LOW_LEVEL/HIGH_LEVEL)` switched encoder/touch pins to level-triggered while CPU GPIO interrupts were still enabled, causing an infinite level-triggered `knob_gpio_isr()` interrupt storm (IWDT crash) on wake. Added `iot_knob_prepare_sleep()` (disables CPU GPIO interrupts on encoder A/B before arming level wakeups), mirrored the safe disable/wakeup/restore sequence for `TOUCH_PIN_NUM_INT` (removing permanent level wakeup from `setup()`), added `iot_knob_is_active()` & `scr_touch_is_active()` guards so light sleep never interrupts an active gesture/debounce, fixed `knobby_audio_is_active()` to include queued Core 0 I2S requests (`audio_playing || has_pending_request()`), bumped `knob_event_task` stack to 3 KB, and guarded auto Wi-Fi shutdown with `!knobby_ota_is_checking()`.
 - **v0.54**:

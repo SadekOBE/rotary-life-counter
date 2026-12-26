@@ -1,6 +1,6 @@
 {
-  "version": 55,
-  "label": "v0.55",
-  "notes": "Hotfix for v0.54 single-device crash after boot sync when turning the rotary dial (disabled CPU GPIO interrupts before level-triggered light-sleep wakeup to prevent IWDT ISR storm, guarded pending I2S audio & active knob/touch against mid-action light sleep, bumped encoder task stack to 3 KB)",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.55/rotary-life-counter.bin"
+  "version": 56,
+  "label": "v0.56",
+  "notes": "Fix freeze/delayed sporadic input when rotating the dial or plugged into USB after boot sync (capped vTaskDelay in knobby.ino else-branch to 4ms during active knob/touch, 12ms during audio/USB/bridge, and 45ms fallback instead of blocking for 15-60s on paused/scaled LVGL idle timers; capped light-sleep timer wakeup to 60s)",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.56/rotary-life-counter.bin"
 }

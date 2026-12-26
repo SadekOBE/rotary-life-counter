@@ -206,7 +206,10 @@ void loop()
 
   // Light sleep powers down the modem and would drop ESP-NOW packets, so
   // Table Sync keeps the CPU on capped vTaskDelay idles instead.
-  if (time_till_next >= ACTIVE_SLEEP_MIN_MS && !sleep_hold_active && !usb_host_active() &&
+  // Cap timer wakeup to 60s so LV_NO_TIMER_READY (0xFFFFFFFF) never overflows.
+  uint32_t sleep_ms = (time_till_next > 60000U) ? 60000U : time_till_next;
+
+  if (sleep_ms >= ACTIVE_SLEEP_MIN_MS && !sleep_hold_active && !usb_host_active() &&
       !iot_knob_is_active() && !scr_touch_is_active() &&
       !knobby_net_active() && !knobby_scryfall_busy() && !wifi_is_enabled() &&
       !knobby_ota_is_active() && !knobby_web_bridge_is_active() && !knobby_audio_is_active()) {
@@ -222,7 +225,7 @@ void loop()
     uint8_t level_b = gpio_get_level((gpio_num_t)ROTARY_ENC_PIN_B);
     gpio_wakeup_enable((gpio_num_t)ROTARY_ENC_PIN_A, level_a ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);
     gpio_wakeup_enable((gpio_num_t)ROTARY_ENC_PIN_B, level_b ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);
-    esp_sleep_enable_timer_wakeup((uint64_t)time_till_next * 1000ULL);
+    esp_sleep_enable_timer_wakeup((uint64_t)sleep_ms * 1000ULL);
     esp_light_sleep_start();
     gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_A);
     gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_B);
@@ -244,12 +247,19 @@ void loop()
       scr_touch_poll_wake();
     }
   } else {
-    if (sleep_hold_active && time_till_next > 4U)
-      time_till_next = 4U;
-    else if (knobby_web_bridge_is_active() && time_till_next > 12U)
-      time_till_next = 12U;
-    else if ((knobby_net_active() || knobby_scryfall_busy() || wifi_is_enabled() || knobby_ota_is_active()) && time_till_next > NET_SYNC_IDLE_MAX_MS)
-      time_till_next = NET_SYNC_IDLE_MAX_MS;
-    vTaskDelay(pdMS_TO_TICKS(time_till_next));
+    /* CRITICAL: Unlike esp_light_sleep_start(), vTaskDelay() CANNOT be woken
+       by GPIO interrupts. Since idle LVGL timers are paused/scaled up to 60s,
+       we MUST ALWAYS cap delay_ms short here so knob turns and taps are
+       processed immediately with zero freezing. */
+    uint32_t delay_ms = time_till_next;
+    if (sleep_hold_active || iot_knob_is_active() || scr_touch_is_active()) {
+      if (delay_ms > 4U) delay_ms = 4U;
+    } else if (knobby_web_bridge_is_active() || knobby_audio_is_active() || usb_host_active()) {
+      if (delay_ms > 12U) delay_ms = 12U;
+    } else {
+      if (delay_ms > NET_SYNC_IDLE_MAX_MS) delay_ms = NET_SYNC_IDLE_MAX_MS;
+    }
+    if (delay_ms < 1U) delay_ms = 1U;
+    vTaskDelay(pdMS_TO_TICKS(delay_ms));
   }
 }
