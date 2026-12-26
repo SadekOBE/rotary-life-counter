@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.54** (`KNOBBY_FW_VERSION_NUM 54`, `KNOBBY_FW_VERSION "v0.54"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.55** (`KNOBBY_FW_VERSION_NUM 55`, `KNOBBY_FW_VERSION "v0.55"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -173,6 +173,8 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.55**:
+  - **Light-Sleep GPIO ISR Storm & Crash Hotfix (`knobby/bidi_switch_knob.c/.h`, `knobby/knobby.ino`, `knobby/scr_st77916.h`, `knobby/knobby_audio.cpp`, `knobby/src/profiles.c`):** Fixed the `v0.54` crash triggered in single-device mode after boot sync finished when turning the rotary dial (e.g., adjusting player count on `screen_match_setup`). `gpio_wakeup_enable(..., GPIO_INTR_LOW_LEVEL/HIGH_LEVEL)` switched encoder/touch pins to level-triggered while CPU GPIO interrupts were still enabled, causing an infinite level-triggered `knob_gpio_isr()` interrupt storm (IWDT crash) on wake. Added `iot_knob_prepare_sleep()` (disables CPU GPIO interrupts on encoder A/B before arming level wakeups), mirrored the safe disable/wakeup/restore sequence for `TOUCH_PIN_NUM_INT` (removing permanent level wakeup from `setup()`), added `iot_knob_is_active()` & `scr_touch_is_active()` guards so light sleep never interrupts an active gesture/debounce, fixed `knobby_audio_is_active()` to include queued Core 0 I2S requests (`audio_playing || has_pending_request()`), bumped `knob_event_task` stack to 3 KB, and guarded auto Wi-Fi shutdown with `!knobby_ota_is_checking()`.
 - **v0.54**:
   - **Wi-Fi Auto-Shutdown & Modem Sleep (`knobby/src/profiles.c/.h`, `knobby/knobby_net.cpp`, `knobby/knobby_scryfall.cpp`):** Automatically powers off the Wi-Fi radio once boot sync reaches `BOOT_SYNC_DONE` (unless on Wi-Fi/OTA/Phone-Join screens or an active transfer/bridge is running) and on ESP-NOW radio teardown so single-device `esp_light_sleep_start()` reliably engages instead of burning ~80–120 mA idle. Advances boot sync even if the user navigates off Game Select, and enables `WIFI_PS_MIN_MODEM` when STA is manually connected and idle.
   - **Event-Driven Touch IRQ & Zero-Waste LVGL Idle Timers (`knobby/scr_st77916.h`, `knobby/knobby.ino`, `knobby/src/hw.c/.h`, `knobby/src/timer.c/.h`, `knobby/src/ui_1p.c`, `knobby/src/game.c`, `knobby/src/welcome.c`, `knobby/src/settings.c`):** Pauses LVGL's `indev_touchpad->driver->read_timer` when untouched and wakes immediately via `scr_touch_poll_wake()` on `TOUCH_PIN_NUM_INT` (0 idle wakeups/sec, 0 ms touch-wake latency). Pauses `chess_tick_timer` when off/paused/1P, aligns `turn_timer` to minute rollovers (paused when disabled, dirty-checked `refresh_turn_ui()`), scales `battery_icon_timer` to 60 s normally and 500 ms only at ≤5% blink, dynamically schedules `auto_dim_timer` to exact remaining inactivity deadline (paused when `AUTO_DIM_OFF`/dimmed/sleep-charge), relaxes `welcome_ota_timer` to 2 s when boot sync is idle (with dirty-checked pills), relaxes `battery_screen_timer` (`2 s` on Battery, `10 s` on Sleep Charge), and guards `cache_art_poll_cb` off-screen.

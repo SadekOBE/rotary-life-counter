@@ -385,6 +385,13 @@ static bool check_swipe(int cur_x, int cur_y)
   return true;
 }
 
+static inline bool scr_touch_is_active(void)
+{
+  if (tp_tracking || touch_irq_pending) return true;
+  if (TOUCH_PIN_NUM_INT >= 0 && gpio_get_level((gpio_num_t)TOUCH_PIN_NUM_INT) == 0) return true;
+  return false;
+}
+
 static inline void scr_touch_poll_wake(void)
 {
   if (indev_touchpad == NULL || indev_touchpad->driver == NULL ||

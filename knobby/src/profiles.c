@@ -5856,6 +5856,7 @@ boot_sync_stage_t profiles_get_boot_sync_progress(char *label_out, size_t label_
            OTA badge stays cached in RAM and open_ota_screen() reconnects on demand. */
         lv_obj_t *cur = lv_scr_act();
         if (!knobby_ota_is_active() &&
+            !knobby_ota_is_checking() &&
             !knobby_web_bridge_is_active() &&
             !knobby_scryfall_busy() &&
             cur != screen_wifi_setup &&

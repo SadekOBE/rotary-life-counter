@@ -67,6 +67,7 @@ static knob_dev_t *s_head_handle = NULL;
 static TaskHandle_t s_knob_task_handle = NULL;
 static volatile bool s_knob_enabled = true;
 static volatile bool s_knob_edge_flag = false;
+static volatile bool s_knob_polling_active = false;
 
 static void IRAM_ATTR knob_gpio_isr(void *arg)
 {
@@ -132,9 +133,11 @@ static void knob_event_task(void *arg)
     for (;;)
     {
         /* Sleep completely (0 wakes/sec) until a GPIO edge or light-sleep wake arrives */
+        s_knob_polling_active = false;
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         if (!s_knob_enabled) continue;
 
+        s_knob_polling_active = true;
         int quiet_ticks = 0;
         while (s_knob_enabled && quiet_ticks < KNOB_IDLE_STOP_TICKS)
         {
@@ -153,6 +156,7 @@ static void knob_event_task(void *arg)
             }
             vTaskDelay(sample_ticks);
         }
+        s_knob_polling_active = false;
     }
 }
 
@@ -194,7 +198,7 @@ knob_handle_t iot_knob_create(const knob_config_t *config)
 
     if (s_knob_task_handle == NULL)
     {
-        xTaskCreatePinnedToCore(knob_event_task, "knob_evt", 2048, NULL, 5, &s_knob_task_handle, 0);
+        xTaskCreatePinnedToCore(knob_event_task, "knob_evt", 3072, NULL, 5, &s_knob_task_handle, 0);
     }
 
     s_knob_enabled = true;
@@ -266,18 +270,43 @@ esp_err_t iot_knob_stop(void)
     return ESP_OK;
 }
 
-void iot_knob_wake(void)
+bool iot_knob_is_active(void)
 {
-    /* Restore ANYEDGE interrupts (gpio_wakeup_enable during light sleep switches
-       int_type to level-triggered) and immediately wake the debounce task. */
+    return s_knob_polling_active || s_knob_edge_flag;
+}
+
+void iot_knob_prepare_sleep(void)
+{
+    /* Disable CPU GPIO interrupts BEFORE gpio_wakeup_enable() switches int_type
+       to level-triggered (LOW_LEVEL/HIGH_LEVEL); otherwise waking on a held
+       encoder level fires knob_gpio_isr() infinitely -> IWDT crash. */
     for (knob_dev_t *target = s_head_handle; target; target = target->next)
     {
-        gpio_set_intr_type((gpio_num_t)(long)target->encoder_a, GPIO_INTR_ANYEDGE);
-        gpio_set_intr_type((gpio_num_t)(long)target->encoder_b, GPIO_INTR_ANYEDGE);
-        gpio_intr_enable((gpio_num_t)(long)target->encoder_a);
-        gpio_intr_enable((gpio_num_t)(long)target->encoder_b);
+        gpio_intr_disable((gpio_num_t)(long)target->encoder_a);
+        gpio_intr_disable((gpio_num_t)(long)target->encoder_b);
     }
-    if (s_knob_task_handle != NULL && s_knob_enabled)
+}
+
+void iot_knob_wake(void)
+{
+    /* Restore ANYEDGE interrupts FIRST, then re-enable CPU GPIO interrupts.
+       Only wake the debounce task if an encoder pin actually moved during sleep. */
+    bool pin_moved = false;
+    for (knob_dev_t *target = s_head_handle; target; target = target->next)
+    {
+        gpio_num_t pin_a = (gpio_num_t)(long)target->encoder_a;
+        gpio_num_t pin_b = (gpio_num_t)(long)target->encoder_b;
+        gpio_set_intr_type(pin_a, GPIO_INTR_ANYEDGE);
+        gpio_set_intr_type(pin_b, GPIO_INTR_ANYEDGE);
+        gpio_intr_enable(pin_a);
+        gpio_intr_enable(pin_b);
+        if (target->hal_knob_level(target->encoder_a) != target->encoder_a_level ||
+            target->hal_knob_level(target->encoder_b) != target->encoder_b_level)
+        {
+            pin_moved = true;
+        }
+    }
+    if ((pin_moved || s_knob_edge_flag) && s_knob_task_handle != NULL && s_knob_enabled)
     {
         xTaskNotifyGive(s_knob_task_handle);
     }

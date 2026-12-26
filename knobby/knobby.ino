@@ -130,8 +130,9 @@ void setup()
   esp_sleep_pd_config(ESP_PD_DOMAIN_RTC8M, ESP_PD_OPTION_ON);
   gpio_sleep_sel_dis((gpio_num_t)TFT_BLK);
 
-  // Configure light sleep wakeup sources
-  gpio_wakeup_enable((gpio_num_t)TOUCH_PIN_NUM_INT, GPIO_INTR_LOW_LEVEL);
+  // Configure light sleep GPIO wakeup capability (individual pins are armed
+  // around esp_light_sleep_start() with CPU interrupts temporarily disabled
+  // so level-triggered wakeups can never trigger a CPU ISR storm).
   esp_sleep_enable_gpio_wakeup();
   // Timer wakeup duration is set dynamically in loop() from lv_timer_handler()'s
   // next-deadline value so the CPU only wakes when LVGL actually needs to run.
@@ -205,7 +206,18 @@ void loop()
 
   // Light sleep powers down the modem and would drop ESP-NOW packets, so
   // Table Sync keeps the CPU on capped vTaskDelay idles instead.
-  if (time_till_next >= ACTIVE_SLEEP_MIN_MS && !sleep_hold_active && !usb_host_active() && !knobby_net_active() && !knobby_scryfall_busy() && !wifi_is_enabled() && !knobby_ota_is_active() && !knobby_web_bridge_is_active() && !knobby_audio_is_active()) {
+  if (time_till_next >= ACTIVE_SLEEP_MIN_MS && !sleep_hold_active && !usb_host_active() &&
+      !iot_knob_is_active() && !scr_touch_is_active() &&
+      !knobby_net_active() && !knobby_scryfall_busy() && !wifi_is_enabled() &&
+      !knobby_ota_is_active() && !knobby_web_bridge_is_active() && !knobby_audio_is_active()) {
+    /* Disable CPU GPIO interrupts BEFORE switching pins to level-triggered
+       light-sleep wakeup so a held encoder/touch pin level on wake can never
+       cause an infinite level-triggered ISR storm (IWDT crash). */
+    iot_knob_prepare_sleep();
+    if (TOUCH_PIN_NUM_INT >= 0) {
+      gpio_intr_disable((gpio_num_t)TOUCH_PIN_NUM_INT);
+      gpio_wakeup_enable((gpio_num_t)TOUCH_PIN_NUM_INT, GPIO_INTR_LOW_LEVEL);
+    }
     uint8_t level_a = gpio_get_level((gpio_num_t)ROTARY_ENC_PIN_A);
     uint8_t level_b = gpio_get_level((gpio_num_t)ROTARY_ENC_PIN_B);
     gpio_wakeup_enable((gpio_num_t)ROTARY_ENC_PIN_A, level_a ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);
@@ -214,6 +226,11 @@ void loop()
     esp_light_sleep_start();
     gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_A);
     gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_B);
+    if (TOUCH_PIN_NUM_INT >= 0) {
+      gpio_wakeup_disable((gpio_num_t)TOUCH_PIN_NUM_INT);
+      gpio_set_intr_type((gpio_num_t)TOUCH_PIN_NUM_INT, GPIO_INTR_NEGEDGE);
+      gpio_intr_enable((gpio_num_t)TOUCH_PIN_NUM_INT);
+    }
     /* Restore ANYEDGE interrupts on encoder pins after light sleep level-wakeup */
     iot_knob_wake();
     if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) {
@@ -221,14 +238,12 @@ void loop()
          rotary debounce task and I2C touch read finish capturing the very
          first detent or tap cleanly without re-entering light sleep. */
       light_sleep_hold_until_ms = millis() + 80UL;
-      if (TOUCH_PIN_NUM_INT >= 0 && gpio_get_level((gpio_num_t)TOUCH_PIN_NUM_INT) == 0) {
-        touch_irq_pending = true;
-        scr_touch_poll_wake();
-      }
+      /* Always wake touch poll once on GPIO wake so a brief ~100us CST816S
+         active-low INT pulse is never missed even if INT already went high. */
+      touch_irq_pending = true;
+      scr_touch_poll_wake();
     }
   } else {
-    gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_A);
-    gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_B);
     if (sleep_hold_active && time_till_next > 4U)
       time_till_next = 4U;
     else if (knobby_web_bridge_is_active() && time_till_next > 12U)

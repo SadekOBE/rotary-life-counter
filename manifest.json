@@ -1,6 +1,6 @@
 {
-  "version": 54,
-  "label": "v0.54",
-  "notes": "Full battery & responsiveness optimization audit: auto Wi-Fi power-off after boot sync + modem sleep, event-driven rotary encoder & touch IRQ timers, DRV2605 haptics standby + pattern caching, universal 80/240 MHz CPU scaling, zero-waste LVGL idle timers, zero 360x360 Z-order flush storms in multiplayer, and adaptive Phone Bridge polling (zero feature compromise)",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.54/rotary-life-counter.bin"
+  "version": 55,
+  "label": "v0.55",
+  "notes": "Hotfix for v0.54 single-device crash after boot sync when turning the rotary dial (disabled CPU GPIO interrupts before level-triggered light-sleep wakeup to prevent IWDT ISR storm, guarded pending I2S audio & active knob/touch against mid-action light sleep, bumped encoder task stack to 3 KB)",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.55/rotary-life-counter.bin"
 }

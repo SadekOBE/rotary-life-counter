@@ -1326,7 +1326,7 @@ void knobby_scryfall_process(void)
     if (WiFi.getMode() == WIFI_STA && WiFi.status() == WL_CONNECTED &&
         !sf_worker_busy && !sheets_worker_busy && !boot_wifi_busy &&
         !knobby_net_active() && !knobby_ota_is_active() && !knobby_web_bridge_is_active()) {
-        if (WiFi.getSleep() == WIFI_PS_NONE) {
+        if (!WiFi.getSleep()) {
             WiFi.setSleep(true);
         }
     }

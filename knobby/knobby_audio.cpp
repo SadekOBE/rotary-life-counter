@@ -276,7 +276,7 @@ void knobby_audio_play(int sfx)
 
 bool knobby_audio_is_active(void)
 {
-    return audio_playing;
+    return audio_playing || has_pending_request();
 }
 
 void knobby_audio_set_volume(int percent)
