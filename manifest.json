@@ -1,6 +1,6 @@
 {
-  "version": 52,
-  "label": "v0.52",
-  "notes": "Host Phone Join: phoneless players can scan a QR code on the Host knob to join an active ESP-NOW table in their phone browser with the exact embedded WASM round knob interface (Auto Router LAN or Offline Hotspot + Captive Portal, plus offline ESP-NOW joiner channel scan)",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.52/rotary-life-counter.bin"
+  "version": 53,
+  "label": "v0.53",
+  "notes": "Instant auto-dim wake-through input (first tap selects player and first dial rotation changes life while dimmed, zero battery penalty) + luminous FF7 Mako energy border ring forming on the active player's knob during ESP-NOW gameplay",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.53/rotary-life-counter.bin"
 }

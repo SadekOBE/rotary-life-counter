@@ -609,7 +609,7 @@ void knobby_leds_update_match(int active_player,
         return;
     }
 
-    uint8_t cr = 0x4F, cg = 0xD1, cb = 0xFF;
+    uint8_t cr = 0x24, cg = 0xF0, cb = 0xBE;
     if (roulette_linger) {
         cr = 0xFF; cg = 0xFF; cb = 0xFF;
     } else if (!roulette_active && low_clock) {

@@ -34,6 +34,8 @@ void knob_gui(void);
 void knob_change(knob_event_t k);
 void knob_process_pending(void);
 void knob_on_touch_click(void);
+bool knob_is_gameplay_screen(void);
+void knob_on_gameplay_wake(void);
 bool activity_kick(void);
 knob_swipe_direction_t knob_classify_swipe_direction(lv_obj_t *screen,
 													 int start_x, int start_y,

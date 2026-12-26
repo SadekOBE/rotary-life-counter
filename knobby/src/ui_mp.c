@@ -205,9 +205,68 @@ static lv_obj_t *mp_hub_btn = NULL;
 static lv_obj_t *mp_undo_pill = NULL;
 static lv_obj_t *mp_undo_pill_lbl = NULL;
 static lv_obj_t *selection_border_overlay = NULL;
+static lv_obj_t *mp_mako_ring_overlay = NULL;
+static int32_t   mp_mako_sweep_deg = 360;
+static bool      mp_mako_ring_visible = false;
+static int       mp_mako_last_turn_player = -2;
 static lv_obj_t *mp_rematch_pill = NULL;
 static lv_obj_t *mp_remake_pill = NULL;
 static lv_obj_t *mp_day_night_btn = NULL;
+
+static void mp_mako_anim_cb(void *var, int32_t v)
+{
+    (void)var;
+    if (v < 0) v = 0;
+    if (v > 360) v = 360;
+    mp_mako_sweep_deg = v;
+    if (mp_mako_ring_overlay != NULL) {
+        lv_obj_invalidate(mp_mako_ring_overlay);
+    }
+}
+
+static void event_mako_ring_draw(lv_event_t *e)
+{
+    lv_draw_ctx_t *draw_ctx = lv_event_get_draw_ctx(e);
+    if (draw_ctx == NULL || mp_mako_sweep_deg <= 0) return;
+
+    lv_point_t center = {180, 180};
+    uint16_t start_a, end_a;
+    if (mp_mako_sweep_deg >= 360) {
+        start_a = 0;
+        end_a = 360;
+    } else {
+        int half = (int)(mp_mako_sweep_deg / 2);
+        if (half < 1) half = 1;
+        start_a = (uint16_t)((90 + 360 - half) % 360);
+        end_a   = (uint16_t)((90 + half) % 360);
+    }
+
+    lv_draw_arc_dsc_t dsc;
+
+    /* Layer 1: Outer Lifestream teal aura */
+    lv_draw_arc_dsc_init(&dsc);
+    dsc.color   = lv_color_hex(FF6_MAKO_GLOW);
+    dsc.width   = 12;
+    dsc.opa     = 160;
+    dsc.rounded = 1;
+    lv_draw_arc(draw_ctx, &dsc, &center, 180, start_a, end_a);
+
+    /* Layer 2: Luminous FF7 Mako energy primary ring */
+    lv_draw_arc_dsc_init(&dsc);
+    dsc.color   = lv_color_hex(FF6_MAKO_MAIN);
+    dsc.width   = 6;
+    dsc.opa     = LV_OPA_COVER;
+    dsc.rounded = 1;
+    lv_draw_arc(draw_ctx, &dsc, &center, 179, start_a, end_a);
+
+    /* Layer 3: Bright glowing inner Mako filament */
+    lv_draw_arc_dsc_init(&dsc);
+    dsc.color   = lv_color_hex(FF6_MAKO_CORE);
+    dsc.width   = 2;
+    dsc.opa     = 225;
+    dsc.rounded = 1;
+    lv_draw_arc(draw_ctx, &dsc, &center, 176, start_a, end_a);
+}
 
 /* ---------- Draggable Monarch Crown state ---------- */
 static bool monarch_drag_active = false;
@@ -1350,6 +1409,55 @@ void refresh_multiplayer_ui(void)
             lv_obj_invalidate(mp_day_night_btn);
         } else {
             lv_obj_add_flag(mp_day_night_btn, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
+    /* ESP-NOW Active-Turn Mako Energy Border Ring (forms around the 360x360
+       screen perimeter on the knob of whoever's turn it currently is) */
+    if (mp_mako_ring_overlay != NULL) {
+        int local_seat = mp_is_espnow_seated(layout->panel_count) ? net_sync_get_local_seat() : -1;
+        bool is_my_turn = (local_seat >= 0 &&
+                           local_seat < layout->panel_count &&
+                           turn_active_player == local_seat &&
+                           !player_eliminated[local_seat] &&
+                           match_winner_player < 0 &&
+                           !player_selection_animation_active());
+        bool show_ring = (is_my_turn &&
+                          !ui_mp_combat_modal_active() &&
+                          !ui_mp_counter_modal_active() &&
+                          confetti_frames_left == 0);
+        if (show_ring) {
+            bool turn_just_arrived = (!mp_mako_ring_visible &&
+                                      mp_mako_last_turn_player >= 0 &&
+                                      mp_mako_last_turn_player != turn_active_player);
+            lv_obj_clear_flag(mp_mako_ring_overlay, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_move_foreground(mp_mako_ring_overlay);
+            if (turn_just_arrived) {
+                lv_anim_del(&mp_mako_sweep_deg, mp_mako_anim_cb);
+                mp_mako_sweep_deg = 12;
+                lv_anim_t a;
+                lv_anim_init(&a);
+                lv_anim_set_var(&a, &mp_mako_sweep_deg);
+                lv_anim_set_exec_cb(&a, mp_mako_anim_cb);
+                lv_anim_set_values(&a, 12, 360);
+                lv_anim_set_time(&a, 550);
+                lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+                lv_anim_start(&a);
+            } else if (!mp_mako_ring_visible) {
+                lv_anim_del(&mp_mako_sweep_deg, mp_mako_anim_cb);
+                mp_mako_sweep_deg = 360;
+                lv_obj_invalidate(mp_mako_ring_overlay);
+            }
+            mp_mako_ring_visible = true;
+        } else {
+            if (mp_mako_ring_visible) {
+                lv_anim_del(&mp_mako_sweep_deg, mp_mako_anim_cb);
+                mp_mako_ring_visible = false;
+            }
+            lv_obj_add_flag(mp_mako_ring_overlay, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (!player_selection_animation_active() && turn_active_player >= 0) {
+            mp_mako_last_turn_player = turn_active_player;
         }
     }
 
@@ -3049,6 +3157,12 @@ void rebuild_multiplayer_layout(int track)
     drag_attack_active = false;
     counter_modal_player = -1;
 
+    lv_anim_del(&mp_mako_sweep_deg, mp_mako_anim_cb);
+    mp_mako_ring_overlay = NULL;
+    mp_mako_ring_visible = false;
+    mp_mako_sweep_deg = 360;
+    mp_mako_last_turn_player = -2;
+
     lv_obj_clean(screen_multiplayer);
     memset(&mp_state, 0, sizeof(mp_state));
     mp_state.layout = layout;
@@ -3348,6 +3462,12 @@ void rebuild_multiplayer_layout(int track)
     selection_border_overlay = make_plain_box(screen_multiplayer, 360, 360);
     lv_obj_set_pos(selection_border_overlay, 0, 0);
     lv_obj_add_event_cb(selection_border_overlay, event_selection_borders_draw, LV_EVENT_DRAW_MAIN, NULL);
+
+    /* ESP-NOW Active-Turn Mako Energy Border Ring (non-clickable perimeter overlay) */
+    mp_mako_ring_overlay = make_plain_box(screen_multiplayer, 360, 360);
+    lv_obj_set_pos(mp_mako_ring_overlay, 0, 0);
+    lv_obj_add_flag(mp_mako_ring_overlay, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(mp_mako_ring_overlay, event_mako_ring_draw, LV_EVENT_DRAW_MAIN, NULL);
 
     /* Drag-to-Attack vector overlay & badge */
     drag_overlay = make_plain_box(screen_multiplayer, 360, 360);

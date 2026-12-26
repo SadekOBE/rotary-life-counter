@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.52** (`KNOBBY_FW_VERSION_NUM 52`, `KNOBBY_FW_VERSION "v0.52"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.53** (`KNOBBY_FW_VERSION_NUM 53`, `KNOBBY_FW_VERSION "v0.53"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -173,6 +173,9 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.53**:
+  - **Instant Auto-Dim Wake-Through Input (`knobby/knob.c/.h`, `knobby/scr_st77916.h`, `knobby/knobby.ino`):** Removed the `UNDIM_GRACE_MS` wake input swallow on active gameplay screens (`screen_1p`, `screen_multiplayer`) so the very first tap selects a player and the very first dial turn adjusts life while under auto-dim—while keeping the accidental-click wake guard on Settings/Menus. Added an active-low `TOUCH_PIN_NUM_INT` check in `touchpad_read()` and an 80 ms post-GPIO-wake light-sleep hold in `knobby.ino` so single-device light sleep always captures the first rotary detent debounce (`4 ms` timer) and touch coordinate with zero battery penalty, and immediately restores K718 LEDs on undim.
+  - **FF7 Mako Energy Active-Turn Border Ring (`knobby/src/ui_mp.c`, `knobby/src/ff6_theme.h`, `knobby/knobby_leds.cpp`, `sim/sim_stubs.c`):** During ESP-NOW seated gameplay, a 3-layer luminous Mako energy ring (`#10B896` aura / `#24F0BE` Mako emerald-cyan / `#A8FFEC` core) smoothly sweeps open from 6 o'clock around the full 360×360 perimeter over 550 ms when it becomes your turn (settling static with zero idle CPU/battery cost), paired with matching Mako-colored K718 bezel LEDs.
 - **v0.52**:
   - **Host Phone Join Bridge (`knobby/knobby_web_bridge.h/.cpp`, `knobby/knobby_web_assets.h`, `sim/pack_web_assets.py`):** Phoneless players can now join an active ESP-NOW multiplayer match from their phone browser with the **exact embedded WASM round knob interface** (~245 KB gzipped in Flash, zero external Arduino libraries). Opt-in via `+ Phones` on the Host lobby (`screen_table_setup`) or mid-match from `Settings → Table Sync` (`screen_table_sync`), keeping normal knob-only matches at full battery efficiency.
   - **Auto Router LAN / Offline Hotspot Mode + Scannable QR Code (`knobby/src/profiles.c`, `knobby/knobby_web_bridge.cpp`):** Automatically serves over your Wi-Fi router LAN IP (`http://<local-ip>/`) if the Host is already connected, or opens an offline temporary `Knobby-XXXX` SoftAP hotspot on channel 1 with DNS captive portal (`http://192.168.4.1/`). Renders a crisp 1-bit QR code directly on `screen_phone_join` via LVGL's built-in `qrcodegen` (with a 1-tap `Wi-Fi QR` / `Game URL QR` toggle in Hotspot mode).

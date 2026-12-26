@@ -64,6 +64,18 @@ static bool is_player_screen(lv_obj_t *screen)
            screen == screen_multiplayer;
 }
 
+bool knob_is_gameplay_screen(void)
+{
+    return is_player_screen(lv_scr_act());
+}
+
+void knob_on_gameplay_wake(void)
+{
+    if (lv_scr_act() == screen_multiplayer) {
+        refresh_multiplayer_ui();
+    }
+}
+
 static int clamp_value(int value, int min_value, int max_value)
 {
     if (value < min_value) return min_value;
@@ -536,8 +548,12 @@ static void handle_knob_event(knob_event_t k)
     int dir = (k == KNOB_LEFT) ? -1 : ((k == KNOB_RIGHT) ? 1 : 0);
     int step = dir;
 
-    activity_kick();
-    if (in_undim_grace()) return;
+    bool was_dimmed = activity_kick();
+    bool on_gameplay = is_player_screen(lv_scr_act());
+    if (!on_gameplay && in_undim_grace()) return;
+    if (was_dimmed && lv_scr_act() == screen_multiplayer) {
+        refresh_multiplayer_ui();
+    }
 
     if (dir != 0) {
         uint32_t now = lv_tick_get();

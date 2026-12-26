@@ -355,7 +355,7 @@ static bool check_swipe(int cur_x, int cur_y)
   int dy = cur_y - tp_start.y;
   if (!tp_tracking || tp_start_tick == 0) return false;
   if (!touch_point_valid(cur_x, cur_y)) return false;
-  if (in_undim_grace()) return false;
+  if (!knob_is_gameplay_screen() && in_undim_grace()) return false;
 
   if (touch_abs(dx) < KNOB_TOUCH_JITTER_PX && touch_abs(dy) < KNOB_TOUCH_JITTER_PX) {
     return false;
@@ -390,7 +390,8 @@ static void touchpad_read(lv_indev_drv_t *indev_drv, lv_indev_data_t *data)
   ESP_PanelTouch *tp = (ESP_PanelTouch *)indev_drv->user_data;
   ESP_PanelTouchPoint point;
 
-  if (!touch_irq_pending && !tp_tracking) {
+  bool touch_pin_active = (TOUCH_PIN_NUM_INT >= 0 && gpio_get_level((gpio_num_t)TOUCH_PIN_NUM_INT) == 0);
+  if (!touch_irq_pending && !tp_tracking && !touch_pin_active) {
     data->state = LV_INDEV_STATE_RELEASED;
     return;
   }
@@ -408,13 +409,17 @@ static void touchpad_read(lv_indev_drv_t *indev_drv, lv_indev_data_t *data)
     }
 
     bool was_dimmed = activity_kick();
-    if (was_dimmed || in_undim_grace()) {
-      /* The tap that wakes (or just woke) a dimmed screen must not also
-         click the widget under the finger; swallow the whole gesture for
-         the grace window, matching the swipe/encoder suppression. */
+    bool on_gameplay = knob_is_gameplay_screen();
+    if (!on_gameplay && (was_dimmed || in_undim_grace())) {
+      /* On non-gameplay menus/settings, keep the wake tap guard against
+         accidental clicks; during active gameplay, wake AND register the
+         tap immediately so player selection feels instantaneous. */
       touch_reset_state();
       data->state = LV_INDEV_STATE_RELEASED;
       return;
+    }
+    if (was_dimmed && on_gameplay) {
+      knob_on_gameplay_wake();
     }
     data->point.x = point.x;
     data->point.y = point.y;

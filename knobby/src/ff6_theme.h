@@ -28,6 +28,9 @@
 #define FF6_GOLD            0xE6B85C
 #define FF6_CYAN            0x4FD1FF
 #define FF6_GREEN           0x3CE896
+#define FF6_MAKO_GLOW       0x10B896
+#define FF6_MAKO_MAIN       0x24F0BE
+#define FF6_MAKO_CORE       0xA8FFEC
 #define FF6_RED             0xFF4057
 #define FF6_RED_TOP         0x7D1B2A
 #define FF6_RED_BOT         0x380A14

@@ -204,7 +204,9 @@ void loop()
 
   // Light sleep powers down the modem and would drop ESP-NOW packets, so
   // Table Sync keeps the CPU on capped vTaskDelay idles instead.
-  if (time_till_next >= ACTIVE_SLEEP_MIN_MS && !usb_host_active() && !knobby_net_active() && !knobby_scryfall_busy() && !wifi_is_enabled() && !knobby_ota_is_active() && !knobby_web_bridge_is_active() && !knobby_audio_is_active()) {
+  static uint32_t light_sleep_hold_until_ms = 0;
+  bool sleep_hold_active = ((int32_t)(millis() - light_sleep_hold_until_ms) < 0);
+  if (time_till_next >= ACTIVE_SLEEP_MIN_MS && !sleep_hold_active && !usb_host_active() && !knobby_net_active() && !knobby_scryfall_busy() && !wifi_is_enabled() && !knobby_ota_is_active() && !knobby_web_bridge_is_active() && !knobby_audio_is_active()) {
     uint8_t level_a = gpio_get_level((gpio_num_t)ROTARY_ENC_PIN_A);
     uint8_t level_b = gpio_get_level((gpio_num_t)ROTARY_ENC_PIN_B);
     gpio_wakeup_enable((gpio_num_t)ROTARY_ENC_PIN_A, level_a ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);
@@ -213,10 +215,21 @@ void loop()
     esp_light_sleep_start();
     gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_A);
     gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_B);
+    if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) {
+      /* Keep CPU awake briefly after a touch/encoder GPIO wake so the 4ms
+         rotary debounce timer and I2C touch read finish capturing the very
+         first detent or tap cleanly without re-entering light sleep. */
+      light_sleep_hold_until_ms = millis() + 80UL;
+      if (TOUCH_PIN_NUM_INT >= 0 && gpio_get_level((gpio_num_t)TOUCH_PIN_NUM_INT) == 0) {
+        touch_irq_pending = true;
+      }
+    }
   } else {
     gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_A);
     gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_B);
-    if (knobby_web_bridge_is_active() && time_till_next > 12U)
+    if (sleep_hold_active && time_till_next > 4U)
+      time_till_next = 4U;
+    else if (knobby_web_bridge_is_active() && time_till_next > 12U)
       time_till_next = 12U;
     else if ((knobby_net_active() || knobby_scryfall_busy() || wifi_is_enabled() || knobby_ota_is_active()) && time_till_next > NET_SYNC_IDLE_MAX_MS)
       time_till_next = NET_SYNC_IDLE_MAX_MS;
