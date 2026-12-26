@@ -1,6 +1,6 @@
 {
-  "version": 53,
-  "label": "v0.53",
-  "notes": "Instant auto-dim wake-through input (first tap selects player and first dial rotation changes life while dimmed, zero battery penalty) + luminous FF7 Mako energy border ring forming on the active player's knob during ESP-NOW gameplay",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.53/rotary-life-counter.bin"
+  "version": 54,
+  "label": "v0.54",
+  "notes": "Full battery & responsiveness optimization audit: auto Wi-Fi power-off after boot sync + modem sleep, event-driven rotary encoder & touch IRQ timers, DRV2605 haptics standby + pattern caching, universal 80/240 MHz CPU scaling, zero-waste LVGL idle timers, zero 360x360 Z-order flush storms in multiplayer, and adaptive Phone Bridge polling (zero feature compromise)",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.54/rotary-life-counter.bin"
 }

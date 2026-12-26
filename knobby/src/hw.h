@@ -52,6 +52,7 @@ bool battery_charge_pct_known(void);
 int battery_get_charge_eta_min(void);
 void hw_set_sleep_charge_mode(bool enable);
 bool hw_is_sleep_charge_mode(void);
+void hw_reschedule_auto_dim(void);
 
 #ifdef __cplusplus
 }

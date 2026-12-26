@@ -3,6 +3,7 @@
 #include "net_sync.h"
 #include "../knobby_leds.h"
 #include "../knobby_audio.h"
+#include "../knobby_haptics.h"
 #include "driver/ledc.h"
 #include "esp_sleep.h"
 
@@ -70,6 +71,7 @@ static int charge_pct_from_minutes(float mins)
 static uint32_t last_activity_tick = 0;
 static uint32_t undim_tick = 0;
 static lv_timer_t *auto_dim_timer = NULL;
+static lv_timer_t *battery_icon_timer = NULL;
 
 #define BATTERY_ICON_MAX 8
 static lv_obj_t *battery_icons[BATTERY_ICON_MAX];
@@ -81,6 +83,7 @@ static lv_obj_t *low_batt_modal = NULL;
 static lv_obj_t *low_batt_modal_msg = NULL;
 static lv_obj_t *low_batt_badge = NULL;
 static lv_obj_t *low_batt_badge_lbl = NULL;
+static int low_batt_badge_last_pct = -999;
 static bool low_batt_warned_10 = false;
 static bool low_batt_warned_5 = false;
 
@@ -211,6 +214,7 @@ void hw_set_sleep_charge_mode(bool enable)
     sleep_charge_active = enable;
     if (enable) {
         wifi_set_enabled(false);
+        knobby_haptics_sleep();
 #if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
         knob_set_cpu_mhz(80);
 #endif
@@ -218,15 +222,14 @@ void hw_set_sleep_charge_mode(bool enable)
         uint32_t duty = (uint32_t)((12 * BACKLIGHT_DUTY_MAX) / 100);
         ledc_set_duty(BACKLIGHT_LEDC_MODE, BACKLIGHT_LEDC_CHANNEL, duty);
         ledc_update_duty(BACKLIGHT_LEDC_MODE, BACKLIGHT_LEDC_CHANNEL);
+        hw_reschedule_auto_dim();
     } else {
 #if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
         knob_set_cpu_mhz(CPU_FREQ_ACTIVE);
 #endif
         dimmed = false;
         last_activity_tick = lv_tick_get();
-        if (auto_dim_timer != NULL) {
-            lv_timer_resume(auto_dim_timer);
-        }
+        hw_reschedule_auto_dim();
         brightness_apply();
     }
 }
@@ -253,6 +256,7 @@ static void check_low_battery_cutoff(void)
 void knob_enter_deep_sleep(void)
 {
     knobby_leds_off();
+    knobby_haptics_sleep();
     /* Deep sleep with the WiFi driver live violates the IDF sleep
        contract (and this path is reachable while Table Sync is on).
        The wake is a full reboot, so the game is left for good — a
@@ -392,28 +396,40 @@ static void ensure_low_batt_warning_ui(void)
 static void battery_icon_timer_cb(lv_timer_t *timer)
 {
     char buf[48];
-    (void)timer;
     int pct = read_battery_percent();
 
     if (pct < 0 || pct > LOW_BATTERY_INDICATOR_PCT) {
         battery_icon_blink_visible = true;
         battery_icon_apply(false);
+        low_batt_badge_last_pct = -999;
         if (pct > LOW_BATTERY_INDICATOR_PCT + 2) {
             low_batt_warned_10 = false;
             low_batt_warned_5 = false;
         }
-        if (low_batt_badge != NULL) lv_obj_add_flag(low_batt_badge, LV_OBJ_FLAG_HIDDEN);
-        if (low_batt_modal != NULL) lv_obj_add_flag(low_batt_modal, LV_OBJ_FLAG_HIDDEN);
+        if (low_batt_badge != NULL && !lv_obj_has_flag(low_batt_badge, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(low_batt_badge, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (low_batt_modal != NULL && !lv_obj_has_flag(low_batt_modal, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(low_batt_modal, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (timer != NULL) {
+            lv_timer_set_period(timer, BATTERY_SAMPLE_INTERVAL_MS);
+        }
         return;
     }
 
     ensure_low_batt_warning_ui();
 
     if (low_batt_badge != NULL && low_batt_badge_lbl != NULL) {
-        snprintf(buf, sizeof(buf), LV_SYMBOL_BATTERY_EMPTY " %d%%", pct);
-        lv_label_set_text(low_batt_badge_lbl, buf);
-        lv_obj_clear_flag(low_batt_badge, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_move_foreground(low_batt_badge);
+        if (low_batt_badge_last_pct != pct) {
+            low_batt_badge_last_pct = pct;
+            snprintf(buf, sizeof(buf), LV_SYMBOL_BATTERY_EMPTY " %d%%", pct);
+            lv_label_set_text(low_batt_badge_lbl, buf);
+        }
+        if (lv_obj_has_flag(low_batt_badge, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_clear_flag(low_batt_badge, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_move_foreground(low_batt_badge);
+        }
     }
 
     /* Fire warning modal once when reaching <= 10%, and again at <= 5% critical */
@@ -431,7 +447,13 @@ static void battery_icon_timer_cb(lv_timer_t *timer)
     if (pct > LOW_BATTERY_BLINK_PCT) {
         battery_icon_blink_visible = true;
         battery_icon_apply(true);
+        if (timer != NULL) {
+            lv_timer_set_period(timer, BATTERY_SAMPLE_INTERVAL_MS);
+        }
         return;
+    }
+    if (timer != NULL) {
+        lv_timer_set_period(timer, BATTERY_BLINK_PERIOD_MS);
     }
     battery_icon_apply(battery_icon_blink_visible);
     battery_icon_blink_visible = !battery_icon_blink_visible;
@@ -488,17 +510,32 @@ void change_volume(int delta)
 }
 
 // ---------- auto-dim ----------
+void hw_reschedule_auto_dim(void)
+{
+    if (auto_dim_timer == NULL) return;
+    int dim_setting = nvs_get_auto_dim();
+    if (sleep_charge_active || dimmed || dim_setting == AUTO_DIM_OFF) {
+        lv_timer_pause(auto_dim_timer);
+        return;
+    }
+    uint32_t timeout = auto_dim_ms[dim_setting];
+    uint32_t elapsed = lv_tick_elaps(last_activity_tick);
+    uint32_t rem = (elapsed >= timeout) ? 50U : (timeout - elapsed);
+    if (rem < 50U) rem = 50U;
+    lv_timer_set_period(auto_dim_timer, rem);
+    lv_timer_reset(auto_dim_timer);
+    lv_timer_resume(auto_dim_timer);
+}
+
 bool activity_kick(void)
 {
     bool was_dimmed = dimmed;
     last_activity_tick = lv_tick_get();
     if (dimmed) {
-        if (auto_dim_timer != NULL) {
-            lv_timer_resume(auto_dim_timer);
-        }
         dimmed = false;
         undim_tick = last_activity_tick;
         brightness_apply();
+        hw_reschedule_auto_dim();
     }
     return was_dimmed;
 }
@@ -515,25 +552,33 @@ bool in_undim_grace(void)
 
 static void auto_dim_timer_cb(lv_timer_t *timer)
 {
-    (void)timer;
-
-    // Piggyback: poll battery and check low-voltage cutoff regardless of
-    // dim state.  update_battery_measurement() has its own 60s throttle.
-    update_battery_measurement(false);
-
-    if (sleep_charge_active) return;
     int dim_setting = nvs_get_auto_dim();
-    if (dim_setting == AUTO_DIM_OFF || dimmed) return;
+    if (sleep_charge_active || dim_setting == AUTO_DIM_OFF || dimmed) {
+        if (timer != NULL) lv_timer_pause(timer);
+        return;
+    }
+
     uint32_t timeout = auto_dim_ms[dim_setting];
-    if (lv_tick_elaps(last_activity_tick) >= timeout) {
+    uint32_t elapsed = lv_tick_elaps(last_activity_tick);
+    if (elapsed >= timeout) {
         dimmed = true;
         knobby_leds_off();
+        knobby_haptics_sleep();
         uint32_t duty = (uint32_t)((AUTO_DIM_BRIGHTNESS * BACKLIGHT_DUTY_MAX) / 100);
         ledc_set_duty(BACKLIGHT_LEDC_MODE, BACKLIGHT_LEDC_CHANNEL, duty);
         ledc_update_duty(BACKLIGHT_LEDC_MODE, BACKLIGHT_LEDC_CHANNEL);
-        if (auto_dim_timer != NULL) {
-            lv_timer_pause(auto_dim_timer);
+        if (timer != NULL) {
+            lv_timer_pause(timer);
         }
+        return;
+    }
+
+    /* User was active since last schedule; sleep until exact remaining deadline. */
+    if (timer != NULL) {
+        uint32_t rem = timeout - elapsed;
+        if (rem < 50U) rem = 50U;
+        lv_timer_set_period(timer, rem);
+        lv_timer_reset(timer);
     }
 }
 
@@ -547,5 +592,9 @@ void knob_hw_init(void)
     volume_apply();
     last_activity_tick = lv_tick_get();
     auto_dim_timer = lv_timer_create(auto_dim_timer_cb, AUTO_DIM_CHECK_PERIOD_MS, NULL);
-    lv_timer_create(battery_icon_timer_cb, BATTERY_BLINK_PERIOD_MS, NULL);
+    hw_reschedule_auto_dim();
+    battery_icon_timer = lv_timer_create(battery_icon_timer_cb, BATTERY_SAMPLE_INTERVAL_MS, NULL);
+    if (battery_icon_timer != NULL) {
+        lv_timer_ready(battery_icon_timer);
+    }
 }

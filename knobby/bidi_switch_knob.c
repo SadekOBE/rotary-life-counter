@@ -14,16 +14,18 @@
 #include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_log.h"
-#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "bidi_switch_knob.h"
 
 static const char *TAG = "Knob";
 
 // ---------- tunable polling constants ----------
-// 3 ms gives reliable detent-level debounce for a 24-PPR encoder at up to ~600 RPM.
-// Raising to 4–5 ms is safe for normal use but may lose detents during fast spinning.
-#define TICKS_INTERVAL 4     /* ms between encoder GPIO samples */
-#define DEBOUNCE_TICKS 2     /* consecutive same-level samples needed to confirm edge */
+// Event-driven 4 ms debounce: stays completely asleep (0 wakes/sec) until
+// either encoder pin changes edge, then polls at 4 ms for 80 ms of quiet.
+#define TICKS_INTERVAL      4     /* ms between encoder GPIO samples while turning */
+#define DEBOUNCE_TICKS      2     /* consecutive same-level samples needed to confirm edge */
+#define KNOB_IDLE_STOP_TICKS 20   /* 20 * 4 ms = 80 ms quiet before sleeping */
 
 #define KNOB_CHECK(a, str, ret_val)                               \
     if (!(a))                                                     \
@@ -62,14 +64,29 @@ typedef struct Knob
 } knob_dev_t;
 
 static knob_dev_t *s_head_handle = NULL;
-static esp_timer_handle_t s_knob_timer_handle;
-static bool s_is_timer_running = false;
+static TaskHandle_t s_knob_task_handle = NULL;
+static volatile bool s_knob_enabled = true;
+static volatile bool s_knob_edge_flag = false;
 
-// 判定函数
-static void process_knob_channel(uint8_t current_level, uint8_t *prev_level,
+static void IRAM_ATTR knob_gpio_isr(void *arg)
+{
+    (void)arg;
+    s_knob_edge_flag = true;
+    if (s_knob_task_handle != NULL && s_knob_enabled) {
+        BaseType_t hp_woken = pdFALSE;
+        vTaskNotifyGiveFromISR(s_knob_task_handle, &hp_woken);
+        if (hp_woken == pdTRUE) {
+            portYIELD_FROM_ISR();
+        }
+    }
+}
+
+// Returns true if either encoder channel changed or is mid-debounce (low)
+static bool process_knob_channel(uint8_t current_level, uint8_t *prev_level,
                                  uint8_t *debounce_cnt, int *count_value,
                                  knob_event_t event, bool is_increment, knob_dev_t *knob)
 {
+    bool active = (current_level == 0) || (current_level != *prev_level);
     if (current_level == 0)
     {
         if (current_level != *prev_level)
@@ -90,30 +107,63 @@ static void process_knob_channel(uint8_t current_level, uint8_t *prev_level,
             *debounce_cnt = 0;
     }
     *prev_level = current_level;
+    return active;
 }
 
-static void knob_handler(knob_dev_t *knob)
+static bool knob_handler(knob_dev_t *knob)
 {
     uint8_t pha_value = knob->hal_knob_level(knob->encoder_a);
     uint8_t phb_value = knob->hal_knob_level(knob->encoder_b);
 
-    process_knob_channel(pha_value, &knob->encoder_a_level,
-                         &knob->debounce_a_cnt, &knob->count_value,
-                         KNOB_RIGHT, true, knob);
+    bool act_a = process_knob_channel(pha_value, &knob->encoder_a_level,
+                                      &knob->debounce_a_cnt, &knob->count_value,
+                                      KNOB_RIGHT, true, knob);
 
-    process_knob_channel(phb_value, &knob->encoder_b_level,
-                         &knob->debounce_b_cnt, &knob->count_value,
-                         KNOB_LEFT, false, knob);
+    bool act_b = process_knob_channel(phb_value, &knob->encoder_b_level,
+                                      &knob->debounce_b_cnt, &knob->count_value,
+                                      KNOB_LEFT, false, knob);
+    return act_a || act_b;
 }
 
-// 这是timer的回调函数，定期执行
-static void knob_cb(void *args)
+static void knob_event_task(void *arg)
 {
-    knob_dev_t *target;
-    for (target = s_head_handle; target; target = target->next)
+    (void)arg;
+    const TickType_t sample_ticks = (pdMS_TO_TICKS(TICKS_INTERVAL) > 0) ? pdMS_TO_TICKS(TICKS_INTERVAL) : 1;
+    for (;;)
     {
-        knob_handler(target);
+        /* Sleep completely (0 wakes/sec) until a GPIO edge or light-sleep wake arrives */
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        if (!s_knob_enabled) continue;
+
+        int quiet_ticks = 0;
+        while (s_knob_enabled && quiet_ticks < KNOB_IDLE_STOP_TICKS)
+        {
+            s_knob_edge_flag = false;
+            bool any_active = false;
+            for (knob_dev_t *target = s_head_handle; target; target = target->next)
+            {
+                if (knob_handler(target)) {
+                    any_active = true;
+                }
+            }
+            if (any_active || s_knob_edge_flag) {
+                quiet_ticks = 0;
+            } else {
+                quiet_ticks++;
+            }
+            vTaskDelay(sample_ticks);
+        }
     }
+}
+
+static void knob_attach_edge_isr(uint32_t gpio_num)
+{
+    esp_err_t isr_ret = gpio_install_isr_service(0);
+    (void)isr_ret; /* ESP_ERR_INVALID_STATE is expected when already installed */
+    gpio_set_intr_type((gpio_num_t)gpio_num, GPIO_INTR_ANYEDGE);
+    gpio_isr_handler_remove((gpio_num_t)gpio_num);
+    gpio_isr_handler_add((gpio_num_t)gpio_num, knob_gpio_isr, NULL);
+    gpio_intr_enable((gpio_num_t)gpio_num);
 }
 
 knob_handle_t iot_knob_create(const knob_config_t *config)
@@ -142,23 +192,17 @@ knob_handle_t iot_knob_create(const knob_config_t *config)
     knob->next = s_head_handle;
     s_head_handle = knob;
 
-    if (!s_knob_timer_handle)
+    if (s_knob_task_handle == NULL)
     {
-        esp_timer_create_args_t knob_timer = {0};
-        knob_timer.arg = NULL;
-        knob_timer.callback = knob_cb;
-        knob_timer.dispatch_method = ESP_TIMER_TASK;
-        knob_timer.name = "knob_timer";
-        esp_timer_create(&knob_timer, &s_knob_timer_handle);
+        xTaskCreatePinnedToCore(knob_event_task, "knob_evt", 2048, NULL, 5, &s_knob_task_handle, 0);
     }
 
-    if (!s_is_timer_running)
-    {
-        esp_timer_start_periodic(s_knob_timer_handle, TICKS_INTERVAL * 1000U);
-        s_is_timer_running = true;
-    }
+    s_knob_enabled = true;
+    knob_attach_edge_isr(config->gpio_encoder_a);
+    knob_attach_edge_isr(config->gpio_encoder_b);
 
-    ESP_LOGI(TAG, "Iot Knob Config Succeed, encoder A:%d, encoder B:%d", config->gpio_encoder_a, config->gpio_encoder_b);
+    ESP_LOGI(TAG, "Iot Knob Config Succeed (event-driven), encoder A:%d, encoder B:%d",
+             config->gpio_encoder_a, config->gpio_encoder_b);
     return (knob_handle_t)knob;
 
 _encoder_deinit:
@@ -166,7 +210,6 @@ _encoder_deinit:
     knob_gpio_deinit(config->gpio_encoder_a);
     return NULL;
 }
-
 
 esp_err_t iot_knob_register_cb(knob_handle_t knob_handle, knob_event_t event, knob_cb_t cb, void *usr_data)
 {
@@ -212,24 +255,32 @@ esp_err_t iot_knob_clear_count_value(knob_handle_t knob_handle)
 
 esp_err_t iot_knob_resume(void)
 {
-    KNOB_CHECK(s_knob_timer_handle, "knob timer handle is invalid", ESP_ERR_INVALID_STATE);
-    KNOB_CHECK(!s_is_timer_running, "knob timer is already running", ESP_ERR_INVALID_STATE);
-
-    esp_err_t err = esp_timer_start_periodic(s_knob_timer_handle, TICKS_INTERVAL * 1000U);
-    KNOB_CHECK(ESP_OK == err, "knob timer start failed", ESP_FAIL);
-    s_is_timer_running = true;
+    s_knob_enabled = true;
+    iot_knob_wake();
     return ESP_OK;
 }
 
 esp_err_t iot_knob_stop(void)
 {
-    KNOB_CHECK(s_knob_timer_handle, "knob timer handle is invalid", ESP_ERR_INVALID_STATE);
-    KNOB_CHECK(s_is_timer_running, "knob timer is not running", ESP_ERR_INVALID_STATE);
-
-    esp_err_t err = esp_timer_stop(s_knob_timer_handle);
-    KNOB_CHECK(ESP_OK == err, "knob timer stop failed", ESP_FAIL);
-    s_is_timer_running = false;
+    s_knob_enabled = false;
     return ESP_OK;
+}
+
+void iot_knob_wake(void)
+{
+    /* Restore ANYEDGE interrupts (gpio_wakeup_enable during light sleep switches
+       int_type to level-triggered) and immediately wake the debounce task. */
+    for (knob_dev_t *target = s_head_handle; target; target = target->next)
+    {
+        gpio_set_intr_type((gpio_num_t)(long)target->encoder_a, GPIO_INTR_ANYEDGE);
+        gpio_set_intr_type((gpio_num_t)(long)target->encoder_b, GPIO_INTR_ANYEDGE);
+        gpio_intr_enable((gpio_num_t)(long)target->encoder_a);
+        gpio_intr_enable((gpio_num_t)(long)target->encoder_b);
+    }
+    if (s_knob_task_handle != NULL && s_knob_enabled)
+    {
+        xTaskNotifyGive(s_knob_task_handle);
+    }
 }
 
 esp_err_t knob_gpio_init(uint32_t gpio_num)

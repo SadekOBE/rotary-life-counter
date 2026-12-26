@@ -85,6 +85,9 @@ static void cb_open_ota_from_welcome(lv_event_t *e)
 
 static void refresh_welcome_ota_pills(void)
 {
+    static int8_t last_avail = -1;
+    static char last_text[40] = "";
+
     bool avail = knobby_ota_update_available();
     char rlbl[24] = "";
     char text[40] = "";
@@ -96,6 +99,13 @@ static void refresh_welcome_ota_pills(void)
             snprintf(text, sizeof(text), LV_SYMBOL_DOWNLOAD " Update Ready!");
         }
     }
+    if (last_avail == (int8_t)(avail ? 1 : 0) && strcmp(last_text, text) == 0) {
+        return;
+    }
+    last_avail = avail ? 1 : 0;
+    strncpy(last_text, text, sizeof(last_text) - 1);
+    last_text[sizeof(last_text) - 1] = '\0';
+
     if (welcome_ota_pill_game != NULL) {
         if (avail) {
             if (welcome_ota_lbl_game != NULL) lv_label_set_text(welcome_ota_lbl_game, text);
@@ -116,6 +126,10 @@ static void refresh_welcome_ota_pills(void)
 
 static void refresh_welcome_battery(void)
 {
+    static char last_buf[24] = "";
+    static uint32_t last_accent = 0xFFFFFFFFUL;
+    static uint32_t last_border = 0xFFFFFFFFUL;
+
     if (welcome_batt_pill == NULL || welcome_batt_lbl == NULL) return;
 
     int pct = read_battery_percent();
@@ -168,6 +182,14 @@ static void refresh_welcome_battery(void)
         snprintf(buf, sizeof(buf), "%s %d%%", sym, pct);
     }
 
+    if (strcmp(last_buf, buf) == 0 && last_accent == accent && last_border == border_hex) {
+        return;
+    }
+    strncpy(last_buf, buf, sizeof(last_buf) - 1);
+    last_buf[sizeof(last_buf) - 1] = '\0';
+    last_accent = accent;
+    last_border = border_hex;
+
     lv_label_set_text(welcome_batt_lbl, buf);
     lv_obj_set_style_text_color(welcome_batt_lbl, lv_color_hex(accent), 0);
     lv_obj_set_style_border_color(welcome_batt_pill, lv_color_hex(border_hex), 0);
@@ -183,6 +205,10 @@ static void cb_open_battery_from_welcome(lv_event_t *e)
 
 static void refresh_welcome_sync_pill(void)
 {
+    static int last_st = -1;
+    static int last_pct = -1;
+    static char last_msg[40] = "";
+
     if (welcome_sync_pill == NULL || welcome_sync_lbl == NULL) return;
 
     char msg[40] = {0};
@@ -190,10 +216,22 @@ static void refresh_welcome_sync_pill(void)
     boot_sync_stage_t st = profiles_get_boot_sync_progress(msg, sizeof(msg), &pct);
 
     if (st == BOOT_SYNC_NONE || msg[0] == '\0') {
+        if (last_st == (int)BOOT_SYNC_NONE && last_msg[0] == '\0') return;
+        last_st = (int)BOOT_SYNC_NONE;
+        last_pct = 0;
+        last_msg[0] = '\0';
         lv_obj_add_flag(welcome_sync_pill, LV_OBJ_FLAG_HIDDEN);
         if (welcome_page_dot != NULL) lv_obj_clear_flag(welcome_page_dot, LV_OBJ_FLAG_HIDDEN);
         return;
     }
+
+    if (last_st == (int)st && last_pct == pct && strcmp(last_msg, msg) == 0) {
+        return;
+    }
+    last_st = (int)st;
+    last_pct = pct;
+    strncpy(last_msg, msg, sizeof(last_msg) - 1);
+    last_msg[sizeof(last_msg) - 1] = '\0';
 
     uint32_t border_hex = FF6_CYAN;
     uint32_t fill_hex   = 0x0E4A6B;
@@ -236,9 +274,14 @@ static void refresh_welcome_sync_pill(void)
     if (welcome_page_dot != NULL) lv_obj_add_flag(welcome_page_dot, LV_OBJ_FLAG_HIDDEN);
 }
 
+static bool welcome_boot_sync_fast(void)
+{
+    boot_sync_stage_t st = profiles_get_boot_sync_progress(NULL, 0, NULL);
+    return (st != BOOT_SYNC_NONE && st != BOOT_SYNC_OFFLINE);
+}
+
 static void welcome_ota_timer_cb(lv_timer_t *t)
 {
-    (void)t;
     lv_obj_t *act = lv_scr_act();
     if (act != screen_welcome_game && act != screen_welcome_mode) {
         if (welcome_ota_timer != NULL) lv_timer_pause(welcome_ota_timer);
@@ -248,6 +291,10 @@ static void welcome_ota_timer_cb(lv_timer_t *t)
     if (act == screen_welcome_game) {
         refresh_welcome_battery();
         refresh_welcome_sync_pill();
+    }
+    if (t != NULL) {
+        bool fast = (act == screen_welcome_game && welcome_boot_sync_fast());
+        lv_timer_set_period(t, fast ? 500 : 2000);
     }
 }
 
@@ -826,7 +873,10 @@ void open_welcome_game_screen(void)
     refresh_welcome_ota_pills();
     refresh_welcome_battery();
     refresh_welcome_sync_pill();
-    if (welcome_ota_timer != NULL) lv_timer_resume(welcome_ota_timer);
+    if (welcome_ota_timer != NULL) {
+        lv_timer_set_period(welcome_ota_timer, welcome_boot_sync_fast() ? 500 : 2000);
+        lv_timer_resume(welcome_ota_timer);
+    }
     if (screen_welcome_game != NULL) {
         lv_scr_load(screen_welcome_game);
     }
@@ -836,7 +886,10 @@ void open_welcome_mode_screen(void)
 {
     knobby_leds_off();
     refresh_welcome_ota_pills();
-    if (welcome_ota_timer != NULL) lv_timer_resume(welcome_ota_timer);
+    if (welcome_ota_timer != NULL) {
+        lv_timer_set_period(welcome_ota_timer, 2000);
+        lv_timer_resume(welcome_ota_timer);
+    }
     if (screen_welcome_mode != NULL) {
         lv_scr_load(screen_welcome_mode);
     }

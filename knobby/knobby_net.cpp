@@ -11,6 +11,7 @@
 
 #include "knobby_net.h"
 #include "knobby_scryfall.h"
+#include "knobby_ota.h"
 #include "knobby_web_bridge.h"
 
 extern "C" {
@@ -454,7 +455,7 @@ static void knobby_net_radio_down(void)
     esp_now_unregister_recv_cb();
     esp_now_deinit();
     WiFi.setTxPower(WIFI_POWER_19_5dBm);
-    if (WiFi.status() != WL_CONNECTED) {
+    if (!knobby_scryfall_busy() && !knobby_ota_is_active()) {
         knobby_wifi_set_enabled_esp(false, NULL, NULL);
     }
 }

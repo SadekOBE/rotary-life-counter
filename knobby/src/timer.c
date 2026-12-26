@@ -4,6 +4,7 @@
 #include "settings.h"
 
 // Forward declarations
+extern lv_obj_t *screen_1p;
 extern void refresh_turn_ui(void);
 extern void back_to_main(void);
 
@@ -45,6 +46,20 @@ uint32_t get_turn_elapsed_ms(void)
     return elapsed;
 }
 
+void turn_timer_sync_pause(void)
+{
+    if (turn_timer == NULL) return;
+    if (turn_timer_enabled && nvs_get_players_to_track() <= 1) {
+        uint32_t rem_ms = 60000U - (get_turn_elapsed_ms() % 60000U);
+        if (rem_ms < 250U) rem_ms = 250U;
+        lv_timer_set_period(turn_timer, rem_ms);
+        lv_timer_reset(turn_timer);
+        lv_timer_resume(turn_timer);
+    } else {
+        lv_timer_pause(turn_timer);
+    }
+}
+
 void turn_timer_start_fresh(void)
 {
     turn_number = 1;
@@ -58,6 +73,7 @@ void turn_timer_start_fresh(void)
     if (turn_blink_timer != NULL) {
         lv_timer_resume(turn_blink_timer);
     }
+    turn_timer_sync_pause();
 
     refresh_turn_ui();
 }
@@ -75,6 +91,7 @@ void turn_timer_reset(void)
     if (turn_blink_timer != NULL) {
         lv_timer_pause(turn_blink_timer);
     }
+    turn_timer_sync_pause();
 
     refresh_turn_ui();
 }
@@ -82,8 +99,19 @@ void turn_timer_reset(void)
 // ---------- timer callbacks ----------
 static void turn_timer_tick_cb(lv_timer_t *timer)
 {
-    (void)timer;
-    refresh_turn_ui();
+    if (!turn_timer_enabled || nvs_get_players_to_track() > 1) {
+        if (timer != NULL) lv_timer_pause(timer);
+        return;
+    }
+    if (lv_scr_act() == screen_1p) {
+        refresh_turn_ui();
+    }
+    if (timer != NULL) {
+        uint32_t rem_ms = 60000U - (get_turn_elapsed_ms() % 60000U);
+        if (rem_ms < 250U) rem_ms = 250U;
+        lv_timer_set_period(timer, rem_ms);
+        lv_timer_reset(timer);
+    }
 }
 
 static void turn_blink_timer_cb(lv_timer_t *timer)
@@ -361,6 +389,7 @@ void event_turn_tap(lv_event_t *e)
 
     turn_started_ms = lv_tick_get();
     turn_timer_enabled = true;
+    turn_timer_sync_pause();
     refresh_turn_ui();
 }
 
@@ -369,7 +398,7 @@ void knob_timer_init(void)
 {
     turn_timer = lv_timer_create(turn_timer_tick_cb, 1000, NULL);
     if (turn_timer != NULL) {
-        lv_timer_ready(turn_timer);
+        lv_timer_pause(turn_timer);
     }
 
     turn_blink_timer = lv_timer_create(turn_blink_timer_cb, 500, NULL);

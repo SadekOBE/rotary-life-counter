@@ -21,6 +21,7 @@ void open_timer_menu(void);
 void refresh_timer_menu_ui(void);
 void turn_timer_start_fresh(void);
 void turn_timer_reset(void);
+void turn_timer_sync_pause(void);
 uint32_t get_turn_elapsed_ms(void);
 
 // event callbacks used in screen builders

@@ -115,6 +115,7 @@ typedef enum {
 
 void profiles_start_boot_sync(void);
 void profiles_cancel_boot_sync(void);
+void profiles_boot_sync_tick(void);
 boot_sync_stage_t profiles_get_boot_sync_progress(char *label_out, size_t label_sz, int *pct_out);
 #if defined(SIMULATOR) || defined(__EMSCRIPTEN__)
 void profiles_sim_set_boot_sync(boot_sync_stage_t stage, int art_done, int art_total);

@@ -30,6 +30,8 @@
 #include "knobby_scryfall.h"
 #include "sheets_config.h"
 #include "knobby_net.h"
+#include "knobby_ota.h"
+#include "knobby_web_bridge.h"
 
 extern "C" {
 #include "src/profiles.h"
@@ -1304,6 +1306,9 @@ void knobby_scryfall_process(void)
         knobby_on_boot_wifi_done(bw.connected, bw.ssid, bw.pass);
     }
 
+    /* Advance boot sync even if user navigated off Game Select */
+    profiles_boot_sync_tick();
+
     /* Safely power down Wi-Fi once any in-flight TLS/Wi-Fi worker completes */
     if (wifi_off_pending && !sf_worker_busy && !sheets_worker_busy && !boot_wifi_busy) {
         wifi_off_pending = false;
@@ -1316,6 +1321,15 @@ void knobby_scryfall_process(void)
 
     /* Start next queued job if worker is idle */
     dispatch_next_sf_job();
+
+    /* If STA stays manually connected with no active radio job, allow modem sleep */
+    if (WiFi.getMode() == WIFI_STA && WiFi.status() == WL_CONNECTED &&
+        !sf_worker_busy && !sheets_worker_busy && !boot_wifi_busy &&
+        !knobby_net_active() && !knobby_ota_is_active() && !knobby_web_bridge_is_active()) {
+        if (WiFi.getSleep() == WIFI_PS_NONE) {
+            WiFi.setSleep(true);
+        }
+    }
 }
 
 /* ---------- Wi-Fi C Bridges (shared Arduino WiFi state machine) ---------- */

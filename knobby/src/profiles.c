@@ -5672,6 +5672,20 @@ void profiles_cancel_boot_sync(void)
 #if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
     knobby_wifi_boot_cancel_esp();
 #endif
+    /* Do not leave wifi_radio_enabled latched true when entering ESP-NOW */
+    if (!knobby_ota_is_active() && !knobby_web_bridge_is_active()) {
+        wifi_radio_enabled = false;
+        wifi_connected_flag = false;
+    }
+}
+
+void profiles_boot_sync_tick(void)
+{
+    if (boot_sync_stage == BOOT_SYNC_NONE) return;
+    static uint32_t last_tick = 0;
+    if (lv_tick_elaps(last_tick) < 250U) return;
+    last_tick = lv_tick_get();
+    (void)profiles_get_boot_sync_progress(NULL, 0, NULL);
 }
 
 void knobby_on_boot_wifi_done(bool connected, const char *ssid, const char *pass)
@@ -5838,6 +5852,17 @@ boot_sync_stage_t profiles_get_boot_sync_progress(char *label_out, size_t label_
             return BOOT_SYNC_DONE;
         }
         boot_sync_stage = BOOT_SYNC_NONE;
+        /* Power Wi-Fi back off once boot sync finishes so light sleep engages;
+           OTA badge stays cached in RAM and open_ota_screen() reconnects on demand. */
+        lv_obj_t *cur = lv_scr_act();
+        if (!knobby_ota_is_active() &&
+            !knobby_web_bridge_is_active() &&
+            !knobby_scryfall_busy() &&
+            cur != screen_wifi_setup &&
+            cur != screen_ota_update &&
+            cur != screen_phone_join) {
+            wifi_set_enabled(false);
+        }
         return BOOT_SYNC_NONE;
     }
 

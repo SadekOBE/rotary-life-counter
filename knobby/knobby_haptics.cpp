@@ -24,7 +24,12 @@
 #define DRV2605_REG_FEEDBACK  0x1A
 #define DRV2605_REG_CONTROL3  0x1D
 
+#define DRV2605_MODE_INTERNAL 0x00
+#define DRV2605_MODE_STANDBY  0x40
+
 static bool drv_ready = false;
+static bool drv_sleeping = false;
+static int  drv_last_pattern = -1;
 
 static bool drv_write_reg(uint8_t reg, uint8_t val)
 {
@@ -36,7 +41,7 @@ static bool drv_write_reg(uint8_t reg, uint8_t val)
 void knobby_haptics_init(void)
 {
     /* Probe DRV2605 on the active board's touch I2C bus (I2C_NUM_0) */
-    if (!drv_write_reg(DRV2605_REG_MODE, 0x00)) {
+    if (!drv_write_reg(DRV2605_REG_MODE, DRV2605_MODE_INTERNAL)) {
         Serial.println("[HAPTIC] DRV2605 not detected at 0x5A");
         drv_ready = false;
         return;
@@ -68,18 +73,37 @@ void knobby_haptics_init(void)
         drv_write_reg(DRV2605_REG_LIBRARY,  0x06); /* Library 6 = LRA */
         Serial.println("[HAPTIC] DRV2605 ready (LRA mode - K518)");
     }
-    drv_write_reg(DRV2605_REG_MODE, 0x00); /* Internal trigger */
+    drv_write_reg(DRV2605_REG_MODE, DRV2605_MODE_INTERNAL); /* Internal trigger */
     drv_ready = true;
+    drv_sleeping = false;
+    drv_last_pattern = -1;
 }
 
-static void drv_play_seq(const uint8_t *seq, int count)
+void knobby_haptics_sleep(void)
+{
+    if (!drv_ready || drv_sleeping) return;
+    drv_write_reg(DRV2605_REG_GO, 0x00);
+    drv_write_reg(DRV2605_REG_MODE, DRV2605_MODE_STANDBY);
+    drv_sleeping = true;
+}
+
+static void drv_play_seq(int pattern_id, const uint8_t *seq, int count)
 {
     if (!drv_ready) return;
-    if (count > 7) count = 7;
-    for (int i = 0; i < count; i++) {
-        drv_write_reg((uint8_t)(DRV2605_REG_WAVESEQ1 + i), seq[i]);
+    if (drv_sleeping) {
+        drv_write_reg(DRV2605_REG_MODE, DRV2605_MODE_INTERNAL);
+        drv_sleeping = false;
     }
-    drv_write_reg((uint8_t)(DRV2605_REG_WAVESEQ1 + count), 0x00);
+    /* Skip rewriting WAVESEQ registers when repeating the same pattern
+       (e.g., consecutive HAPTIC_TICK clicks during fast dial spins: 1 I2C write vs 3). */
+    if (pattern_id != drv_last_pattern) {
+        if (count > 7) count = 7;
+        for (int i = 0; i < count; i++) {
+            drv_write_reg((uint8_t)(DRV2605_REG_WAVESEQ1 + i), seq[i]);
+        }
+        drv_write_reg((uint8_t)(DRV2605_REG_WAVESEQ1 + count), 0x00);
+        drv_last_pattern = pattern_id;
+    }
     drv_write_reg(DRV2605_REG_GO, 0x01);
 }
 
@@ -89,42 +113,42 @@ void knobby_haptics_play(haptic_pattern_t pattern)
     switch (pattern) {
         case HAPTIC_TICK: {
             const uint8_t seq[] = { 24 };
-            drv_play_seq(seq, 1);
+            drv_play_seq((int)pattern, seq, 1);
             break;
         }
         case HAPTIC_TICK_FIRM: {
             const uint8_t seq[] = { 10 };
-            drv_play_seq(seq, 1);
+            drv_play_seq((int)pattern, seq, 1);
             break;
         }
         case HAPTIC_TURN_PASS: {
             const uint8_t seq[] = { 1 };
-            drv_play_seq(seq, 1);
+            drv_play_seq((int)pattern, seq, 1);
             break;
         }
         case HAPTIC_LOW_CLOCK: {
             const uint8_t seq[] = { 47 };
-            drv_play_seq(seq, 1);
+            drv_play_seq((int)pattern, seq, 1);
             break;
         }
         case HAPTIC_HOURGLASS_BREAK: {
             const uint8_t seq[] = { 10, 47 };
-            drv_play_seq(seq, 2);
+            drv_play_seq((int)pattern, seq, 2);
             break;
         }
         case HAPTIC_LETHAL_CMDR: {
             const uint8_t seq[] = { 14, 14 };
-            drv_play_seq(seq, 2);
+            drv_play_seq((int)pattern, seq, 2);
             break;
         }
         case HAPTIC_ELIMINATED: {
             const uint8_t seq[] = { 16 };
-            drv_play_seq(seq, 1);
+            drv_play_seq((int)pattern, seq, 1);
             break;
         }
         case HAPTIC_VICTORY: {
             const uint8_t seq[] = { 1, 1, 52, 14 };
-            drv_play_seq(seq, 4);
+            drv_play_seq((int)pattern, seq, 4);
             break;
         }
         default:

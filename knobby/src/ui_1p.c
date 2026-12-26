@@ -68,6 +68,11 @@ static void refresh_ring(void)
 
 void refresh_turn_ui(void)
 {
+    static char last_buf[48] = "";
+    static int8_t last_ui_vis = -1;
+    static int8_t last_dot_vis = -1;
+    static int8_t last_ind_vis = -1;
+
     char buf[48];
     uint32_t total_seconds = get_turn_elapsed_ms() / 1000;
     uint32_t hours = total_seconds / 3600;
@@ -80,13 +85,17 @@ void refresh_turn_ui(void)
         snprintf(buf, sizeof(buf), "turn %d  %lu:%02lu",
                  turn_number, (unsigned long)hours, (unsigned long)minutes);
     }
-    lv_label_set_text(label_turn, buf);
-
-    if (turn_live_dot != NULL) {
-        lv_obj_align_to(turn_live_dot, label_turn, LV_ALIGN_OUT_RIGHT_MID, 6, 0);
+    if (label_turn != NULL && strcmp(last_buf, buf) != 0) {
+        strncpy(last_buf, buf, sizeof(last_buf) - 1);
+        last_buf[sizeof(last_buf) - 1] = '\0';
+        lv_label_set_text(label_turn, buf);
+        if (turn_live_dot != NULL) {
+            lv_obj_align_to(turn_live_dot, label_turn, LV_ALIGN_OUT_RIGHT_MID, 6, 0);
+        }
     }
 
-    if (turn_container != NULL) {
+    if (turn_container != NULL && last_ui_vis != (int8_t)(turn_ui_visible ? 1 : 0)) {
+        last_ui_vis = turn_ui_visible ? 1 : 0;
         if (turn_ui_visible) {
             lv_obj_clear_flag(turn_container, LV_OBJ_FLAG_HIDDEN);
         } else {
@@ -94,7 +103,8 @@ void refresh_turn_ui(void)
         }
     }
 
-    if (turn_live_dot != NULL) {
+    if (turn_live_dot != NULL && last_dot_vis != (int8_t)(turn_timer_enabled ? 1 : 0)) {
+        last_dot_vis = turn_timer_enabled ? 1 : 0;
         if (turn_timer_enabled) {
             lv_obj_clear_flag(turn_live_dot, LV_OBJ_FLAG_HIDDEN);
         } else {
@@ -102,7 +112,8 @@ void refresh_turn_ui(void)
         }
     }
 
-    if (turn_container != NULL) {
+    if (turn_container != NULL && last_ind_vis != (int8_t)(turn_indicator_visible ? 1 : 0)) {
+        last_ind_vis = turn_indicator_visible ? 1 : 0;
         lv_obj_set_style_opa(turn_container, turn_indicator_visible ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     }
 }

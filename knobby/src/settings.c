@@ -403,7 +403,17 @@ static void cache_art_poll_cb(lv_timer_t *t)
 #if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
     knobby_scryfall_get_precache_progress(&done, &total, &active);
 #endif
-    refresh_settings_pages_ui();
+    lv_obj_t *act = lv_scr_act();
+    bool on_settings = false;
+    for (int p = 0; p < settings_page_count; p++) {
+        if (settings_pages[p] != NULL && act == settings_pages[p]) {
+            on_settings = true;
+            break;
+        }
+    }
+    if (on_settings) {
+        refresh_settings_pages_ui();
+    }
     if (!active && cache_art_poll_timer != NULL) {
         lv_timer_pause(cache_art_poll_timer);
     }
@@ -540,6 +550,7 @@ static void autodim_set(int v)
         dimmed = false;
         brightness_apply();
     }
+    hw_reschedule_auto_dim();
 }
 
 static uint32_t toggle_color(int val)
@@ -556,6 +567,8 @@ void open_battery_screen(void)
     update_battery_measurement(true);
     refresh_battery_ui();
     if (battery_screen_timer != NULL) {
+        lv_timer_set_period(battery_screen_timer, 2000);
+        lv_timer_reset(battery_screen_timer);
         lv_timer_resume(battery_screen_timer);
     }
     lv_scr_load(screen_battery);
@@ -568,6 +581,8 @@ void open_sleep_charge_screen(void)
     update_battery_measurement(true);
     refresh_battery_ui();
     if (battery_screen_timer != NULL) {
+        lv_timer_set_period(battery_screen_timer, 10000);
+        lv_timer_reset(battery_screen_timer);
         lv_timer_resume(battery_screen_timer);
     }
     lv_scr_load(screen_sleep_charge);

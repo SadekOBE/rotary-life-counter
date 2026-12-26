@@ -1867,6 +1867,7 @@ static void chess_tick_cb(lv_timer_t *timer)
     chess_last_tick_ms = now;
 
     if (chess_timer_mode == CHESS_TIMER_OFF || !chess_timer_running || track <= 1) {
+        if (chess_tick_timer != NULL) lv_timer_pause(chess_tick_timer);
         return;
     }
 
@@ -1927,11 +1928,19 @@ static void chess_tick_cb(lv_timer_t *timer)
 
 static void chess_ensure_timer(void)
 {
+    bool active = (chess_timer_mode != CHESS_TIMER_OFF &&
+                   chess_timer_running &&
+                   nvs_get_players_to_track() > 1);
     if (chess_tick_timer == NULL) {
+        if (!active) return;
         chess_tick_timer = lv_timer_create(chess_tick_cb, 250, NULL);
     }
     chess_last_tick_ms = lv_tick_get();
     chess_last_shown_sec = -1;
+    if (chess_tick_timer != NULL) {
+        if (active) lv_timer_resume(chess_tick_timer);
+        else        lv_timer_pause(chess_tick_timer);
+    }
 }
 
 void chess_reset_clocks(void)
@@ -2149,11 +2158,13 @@ void timers_pause_for_menu(void)
     if (chess_timer_mode != CHESS_TIMER_OFF && chess_timer_running) {
         chess_timer_running = false;
         chess_paused_by_menu = true;
+        if (chess_tick_timer != NULL) lv_timer_pause(chess_tick_timer);
     }
     if (turn_timer_enabled) {
         turn_elapsed_ms = get_turn_elapsed_ms();
         turn_timer_enabled = false;
         turn_paused_by_menu = true;
+        turn_timer_sync_pause();
     }
 }
 
@@ -2161,9 +2172,11 @@ void timers_stop_for_win(void)
 {
     chess_timer_running = false;
     chess_paused_by_menu = false;
+    if (chess_tick_timer != NULL) lv_timer_pause(chess_tick_timer);
     if (turn_timer_enabled) {
         turn_elapsed_ms = get_turn_elapsed_ms();
         turn_timer_enabled = false;
+        turn_timer_sync_pause();
     }
     turn_paused_by_menu = false;
     stats_match_ended();
@@ -2188,6 +2201,7 @@ void timers_resume_from_menu(void)
         turn_paused_by_menu = false;
         turn_started_ms = lv_tick_get();
         turn_timer_enabled = true;
+        turn_timer_sync_pause();
     }
     refresh_player_ui();
 }

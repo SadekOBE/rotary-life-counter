@@ -385,6 +385,21 @@ static bool check_swipe(int cur_x, int cur_y)
   return true;
 }
 
+static inline void scr_touch_poll_wake(void)
+{
+  if (indev_touchpad == NULL || indev_touchpad->driver == NULL ||
+      indev_touchpad->driver->read_timer == NULL) {
+    return;
+  }
+  if (!indev_touchpad->driver->read_timer->paused) return;
+  bool pin_low = (TOUCH_PIN_NUM_INT >= 0 &&
+                  gpio_get_level((gpio_num_t)TOUCH_PIN_NUM_INT) == 0);
+  if (touch_irq_pending || pin_low) {
+    lv_timer_resume(indev_touchpad->driver->read_timer);
+    lv_timer_ready(indev_touchpad->driver->read_timer);
+  }
+}
+
 static void touchpad_read(lv_indev_drv_t *indev_drv, lv_indev_data_t *data)
 {
   ESP_PanelTouch *tp = (ESP_PanelTouch *)indev_drv->user_data;
@@ -393,6 +408,13 @@ static void touchpad_read(lv_indev_drv_t *indev_drv, lv_indev_data_t *data)
   bool touch_pin_active = (TOUCH_PIN_NUM_INT >= 0 && gpio_get_level((gpio_num_t)TOUCH_PIN_NUM_INT) == 0);
   if (!touch_irq_pending && !tp_tracking && !touch_pin_active) {
     data->state = LV_INDEV_STATE_RELEASED;
+    if (TOUCH_PIN_NUM_INT >= 0 && indev_drv->read_timer != NULL) {
+      lv_timer_pause(indev_drv->read_timer);
+      /* Re-check after pausing so an edge arriving mid-pause is never missed. */
+      if (touch_irq_pending || gpio_get_level((gpio_num_t)TOUCH_PIN_NUM_INT) == 0) {
+        lv_timer_resume(indev_drv->read_timer);
+      }
+    }
     return;
   }
 
@@ -486,7 +508,12 @@ static lv_indev_t *indev_init(ESP_PanelTouch *tp)
   indev_drv_tp.user_data = (void *)tp;
   indev_drv_tp.long_press_time = 500;
   indev_drv_tp.long_press_repeat_time = 250;
-  return lv_indev_drv_register(&indev_drv_tp);
+  lv_indev_t *indev = lv_indev_drv_register(&indev_drv_tp);
+  if (TOUCH_PIN_NUM_INT >= 0 && indev != NULL &&
+      indev->driver != NULL && indev->driver->read_timer != NULL) {
+    lv_timer_pause(indev->driver->read_timer);
+  }
+  return indev;
 }
 
 void scr_lvgl_init()

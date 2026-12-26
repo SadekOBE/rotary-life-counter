@@ -371,6 +371,91 @@ static const char *get_counter_badge_text(const counter_definition_t *definition
     return "?";
 }
 
+static inline void mp_set_text_if_changed(lv_obj_t *lbl, const char *txt)
+{
+    if (lbl == NULL || txt == NULL) return;
+    const char *cur = lv_label_get_text(lbl);
+    if (cur != NULL && strcmp(cur, txt) == 0) return;
+    lv_label_set_text(lbl, txt);
+}
+
+static inline void mp_set_text_color_if_changed(lv_obj_t *obj, lv_color_t c)
+{
+    if (obj == NULL) return;
+    if (lv_obj_get_style_text_color(obj, LV_PART_MAIN).full == c.full) return;
+    lv_obj_set_style_text_color(obj, c, 0);
+}
+
+static inline void mp_set_text_font_if_changed(lv_obj_t *obj, const lv_font_t *f)
+{
+    if (obj == NULL) return;
+    if (lv_obj_get_style_text_font(obj, LV_PART_MAIN) == f) return;
+    lv_obj_set_style_text_font(obj, f, 0);
+}
+
+static inline void mp_set_bg_color_if_changed(lv_obj_t *obj, lv_color_t c)
+{
+    if (obj == NULL) return;
+    if (lv_obj_get_style_bg_color(obj, LV_PART_MAIN).full == c.full) return;
+    lv_obj_set_style_bg_color(obj, c, 0);
+}
+
+static inline void mp_set_bg_opa_if_changed(lv_obj_t *obj, lv_opa_t opa)
+{
+    if (obj == NULL) return;
+    if (lv_obj_get_style_bg_opa(obj, LV_PART_MAIN) == opa) return;
+    lv_obj_set_style_bg_opa(obj, opa, 0);
+}
+
+static inline void mp_set_border_color_if_changed(lv_obj_t *obj, lv_color_t c)
+{
+    if (obj == NULL) return;
+    if (lv_obj_get_style_border_color(obj, LV_PART_MAIN).full == c.full) return;
+    lv_obj_set_style_border_color(obj, c, 0);
+}
+
+static inline void mp_set_border_width_if_changed(lv_obj_t *obj, lv_coord_t w)
+{
+    if (obj == NULL) return;
+    if (lv_obj_get_style_border_width(obj, LV_PART_MAIN) == w) return;
+    lv_obj_set_style_border_width(obj, w, 0);
+}
+
+static inline void mp_set_radius_if_changed(lv_obj_t *obj, lv_coord_t r)
+{
+    if (obj == NULL) return;
+    if (lv_obj_get_style_radius(obj, LV_PART_MAIN) == r) return;
+    lv_obj_set_style_radius(obj, r, 0);
+}
+
+static inline void mp_set_size_if_changed(lv_obj_t *obj, lv_coord_t w, lv_coord_t h)
+{
+    if (obj == NULL) return;
+    if (lv_obj_get_style_width(obj, LV_PART_MAIN) == w &&
+        lv_obj_get_style_height(obj, LV_PART_MAIN) == h) return;
+    lv_obj_set_size(obj, w, h);
+}
+
+static inline void mp_align_if_changed(lv_obj_t *obj, lv_align_t align, lv_coord_t x, lv_coord_t y)
+{
+    if (obj == NULL) return;
+    if (lv_obj_get_style_align(obj, LV_PART_MAIN) == align &&
+        lv_obj_get_style_x(obj, LV_PART_MAIN) == x &&
+        lv_obj_get_style_y(obj, LV_PART_MAIN) == y) return;
+    lv_obj_align(obj, align, x, y);
+}
+
+static inline void mp_set_visible(lv_obj_t *obj, bool vis)
+{
+    if (obj == NULL) return;
+    bool hidden = lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    if (vis && hidden) {
+        lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    } else if (!vis && !hidden) {
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 static void apply_object_rotation(lv_obj_t *obj, int16_t angle, int pivot_x, int pivot_y)
 {
     if (obj == NULL) return;
@@ -668,7 +753,7 @@ static void refresh_counter_rows(const mp_panel_spec_t *spec, int16_t wedge_bis,
             type == COUNTER_TYPE_STORM ||
             !counter_type_is_enabled((counter_type_t)type) ||
             get_counter_value(player_index, (counter_type_t)type) <= 0) {
-            lv_obj_add_flag(rows[type], LV_OBJ_FLAG_HIDDEN);
+            mp_set_visible(rows[type], false);
             continue;
         }
 
@@ -701,16 +786,16 @@ static void refresh_counter_rows(const mp_panel_spec_t *spec, int16_t wedge_bis,
         value = get_counter_value(player_index, (counter_type_t)counter_type);
 
         snprintf(buf, sizeof(buf), "%d", value);
-        lv_label_set_text(value_labels[counter_type], buf);
-        lv_obj_set_style_text_color(value_labels[counter_type], text_color, 0);
+        mp_set_text_if_changed(value_labels[counter_type], buf);
+        mp_set_text_color_if_changed(value_labels[counter_type], text_color);
         {
             lv_obj_t *glyph = lv_obj_get_child(rows[counter_type], 0);
             if (glyph != NULL) {
-                lv_obj_set_style_text_color(glyph, text_color, 0);
+                mp_set_text_color_if_changed(glyph, text_color);
             }
         }
-        lv_obj_clear_flag(rows[counter_type], LV_OBJ_FLAG_HIDDEN);
-        lv_obj_align(rows[counter_type], LV_ALIGN_CENTER, local_x, local_y);
+        mp_set_visible(rows[counter_type], true);
+        mp_align_if_changed(rows[counter_type], LV_ALIGN_CENTER, local_x, local_y);
         apply_object_rotation(rows[counter_type], row_angle, 0, 0);
     }
 }
@@ -886,23 +971,20 @@ static lv_color_t refresh_mp_panel(lv_obj_t *panel, lv_obj_t *life_lbl, lv_obj_t
     /* Only write the color when it actually changed: every style write
        invalidates the whole panel, which on full-screen wedge panels means
        a full-screen redraw. (bg_opa is set once at build time.) */
-    if (panel != NULL &&
-        lv_obj_get_style_bg_color(panel, LV_PART_MAIN).full != bg_color.full) {
-        lv_obj_set_style_bg_color(panel, bg_color, 0);
-    }
+    mp_set_bg_color_if_changed(panel, bg_color);
 
     if (life_lbl != NULL) {
         if (preview_here) {
             snprintf(buf, sizeof(buf), "%+d", pending_life_delta);
-            lv_label_set_text(life_lbl, buf);
+            mp_set_text_if_changed(life_lbl, buf);
             lv_color_t preview_c = (pending_life_delta < 0)
                                  ? lv_color_hex(0xFF453A)
                                  : lv_color_hex(0x30D158);
-            lv_obj_set_style_text_color(life_lbl, preview_c, 0);
+            mp_set_text_color_if_changed(life_lbl, preview_c);
         } else {
             snprintf(buf, sizeof(buf), "%d", player_life[i]);
-            lv_label_set_text(life_lbl, buf);
-            lv_obj_set_style_text_color(life_lbl, lv_color_white(), 0);
+            mp_set_text_if_changed(life_lbl, buf);
+            mp_set_text_color_if_changed(life_lbl, lv_color_white());
         }
     }
 
@@ -911,7 +993,7 @@ static lv_color_t refresh_mp_panel(lv_obj_t *panel, lv_obj_t *life_lbl, lv_obj_t
             char total_buf[16];
             int new_total = player_life[i] + pending_life_delta;
             snprintf(total_buf, sizeof(total_buf), "= %d", new_total);
-            lv_label_set_text(name_lbl, total_buf);
+            mp_set_text_if_changed(name_lbl, total_buf);
         } else if (mp_state.layout != NULL &&
                    mp_is_espnow_seated(mp_state.layout->panel_count) &&
                    i == net_sync_get_local_seat()) {
@@ -921,11 +1003,11 @@ static lv_color_t refresh_mp_panel(lv_obj_t *panel, lv_obj_t *life_lbl, lv_obj_t
             } else {
                 snprintf(you_buf, sizeof(you_buf), "%s (YOU)", player_names[i]);
             }
-            lv_label_set_text(name_lbl, you_buf);
+            mp_set_text_if_changed(name_lbl, you_buf);
         } else {
-            lv_label_set_text(name_lbl, player_names[i]);
+            mp_set_text_if_changed(name_lbl, player_names[i]);
         }
-        lv_obj_set_style_text_color(name_lbl, text_color, 0);
+        mp_set_text_color_if_changed(name_lbl, text_color);
     }
 
     return text_color;
@@ -1028,11 +1110,9 @@ void refresh_multiplayer_ui(void)
                 /* Crisp white idle numbers over commander art; keep red/green during +/- preview */
                 text_color = lv_color_white();
                 if (life_lbl != NULL && !(life_preview_active && is_player_selected(p))) {
-                    lv_obj_set_style_text_color(life_lbl, lv_color_white(), 0);
+                    mp_set_text_color_if_changed(life_lbl, lv_color_white());
                 }
-                if (name_lbl != NULL) {
-                    lv_obj_set_style_text_color(name_lbl, lv_color_white(), 0);
-                }
+                mp_set_text_color_if_changed(name_lbl, lv_color_white());
             } else if (mp_state.art_visible[i]) {
                 lv_obj_add_flag(mp_state.art_imgs[i], LV_OBJ_FLAG_HIDDEN);
                 mp_state.art_visible[i] = false;
@@ -1067,31 +1147,34 @@ void refresh_multiplayer_ui(void)
             }
 
             if (life_lbl != NULL) {
+                bool show_life = !player_eliminated[p];
                 const char *ltxt = lv_label_get_text(life_lbl);
                 static const lv_coord_t ol_dx[4] = { -1, 1, 0, 0 };
                 static const lv_coord_t ol_dy[4] = { 0, 0, -1, 1 };
                 for (int k = 0; k < 4; k++) {
                     lv_obj_t *ol = mp_state.life_outlines[i][k];
                     if (ol != NULL) {
-                        lv_obj_clear_flag(ol, LV_OBJ_FLAG_HIDDEN);
-                        lv_label_set_text(ol, ltxt);
-                        lv_obj_set_style_text_font(ol, life_font, 0);
-                        lv_obj_align(ol, LV_ALIGN_CENTER, bx + ol_dx[k], by - life_pivot_y + ol_dy[k]);
-                        apply_object_rotation(ol, angle, 0, life_pivot_y);
+                        mp_set_visible(ol, show_life);
+                        if (show_life) {
+                            mp_set_text_if_changed(ol, ltxt);
+                            mp_set_text_font_if_changed(ol, life_font);
+                            mp_align_if_changed(ol, LV_ALIGN_CENTER, bx + ol_dx[k], by - life_pivot_y + ol_dy[k]);
+                            apply_object_rotation(ol, angle, 0, life_pivot_y);
+                        }
                     }
                 }
-                lv_obj_clear_flag(life_lbl, LV_OBJ_FLAG_HIDDEN);
-                lv_obj_set_style_text_font(life_lbl, life_font, 0);
-                lv_obj_align(life_lbl, LV_ALIGN_CENTER, bx, by - life_pivot_y);
+                mp_set_visible(life_lbl, show_life);
+                if (show_life) {
+                    mp_set_text_font_if_changed(life_lbl, life_font);
+                    mp_align_if_changed(life_lbl, LV_ALIGN_CENTER, bx, by - life_pivot_y);
+                }
             }
             if (name_lbl != NULL) {
-                if (hide_name) {
-                    lv_obj_add_flag(name_lbl, LV_OBJ_FLAG_HIDDEN);
-                } else {
-                    lv_obj_clear_flag(name_lbl, LV_OBJ_FLAG_HIDDEN);
+                mp_set_visible(name_lbl, !hide_name);
+                if (!hide_name) {
+                    mp_set_text_font_if_changed(name_lbl, name_font);
+                    mp_align_if_changed(name_lbl, LV_ALIGN_CENTER, bx, by + name_off_y);
                 }
-                lv_obj_set_style_text_font(name_lbl, name_font, 0);
-                lv_obj_align(name_lbl, LV_ALIGN_CENTER, bx, by + name_off_y);
             }
             apply_label_rotation(life_lbl, name_lbl, angle, life_pivot_y, -name_off_y);
         }
@@ -1124,15 +1207,14 @@ void refresh_multiplayer_ui(void)
             /* 1. Draggable Monarch Gold Crown Token */
             if (mp_state.monarch_btns[i] != NULL) {
                 if (show_monarch) {
-                    lv_obj_set_size(mp_state.monarch_btns[i], monarch_w, monarch_h);
-                    lv_obj_set_style_radius(mp_state.monarch_btns[i], monarch_h / 2, 0);
-                    lv_obj_clear_flag(mp_state.monarch_btns[i], LV_OBJ_FLAG_HIDDEN);
-                    lv_obj_invalidate(mp_state.monarch_btns[i]);
+                    mp_set_size_if_changed(mp_state.monarch_btns[i], monarch_w, monarch_h);
+                    mp_set_radius_if_changed(mp_state.monarch_btns[i], monarch_h / 2);
+                    mp_set_visible(mp_state.monarch_btns[i], true);
                     row_objs[row_cnt] = mp_state.monarch_btns[i];
                     row_w[row_cnt] = monarch_w;
                     row_cnt++;
                 } else {
-                    lv_obj_add_flag(mp_state.monarch_btns[i], LV_OBJ_FLAG_HIDDEN);
+                    mp_set_visible(mp_state.monarch_btns[i], false);
                 }
             }
 
@@ -1141,20 +1223,20 @@ void refresh_multiplayer_ui(void)
                 if (show_poison) {
                     char pbuf[12];
                     snprintf(pbuf, sizeof(pbuf), "%d", poison_val);
-                    lv_label_set_text(mp_state.poison_labels[i], pbuf);
-                    lv_obj_set_style_text_color(mp_state.poison_labels[i],
-                        (poison_val >= 8) ? lv_color_hex(0xFF453A) : lv_color_white(), 0);
+                    mp_set_text_if_changed(mp_state.poison_labels[i], pbuf);
+                    mp_set_text_color_if_changed(mp_state.poison_labels[i],
+                        (poison_val >= 8) ? lv_color_hex(0xFF453A) : lv_color_white());
 
-                    lv_obj_set_size(mp_state.poison_badges[i], badge_w, badge_h);
-                    lv_obj_set_style_radius(mp_state.poison_badges[i], badge_h / 2, 0);
-                    lv_obj_set_style_border_color(mp_state.poison_badges[i],
-                        (poison_val >= 8) ? lv_color_hex(0xFF453A) : lv_color_hex(0x30D158), 0);
-                    lv_obj_clear_flag(mp_state.poison_badges[i], LV_OBJ_FLAG_HIDDEN);
+                    mp_set_size_if_changed(mp_state.poison_badges[i], badge_w, badge_h);
+                    mp_set_radius_if_changed(mp_state.poison_badges[i], badge_h / 2);
+                    mp_set_border_color_if_changed(mp_state.poison_badges[i],
+                        (poison_val >= 8) ? lv_color_hex(0xFF453A) : lv_color_hex(0x30D158));
+                    mp_set_visible(mp_state.poison_badges[i], true);
                     row_objs[row_cnt] = mp_state.poison_badges[i];
                     row_w[row_cnt] = badge_w;
                     row_cnt++;
                 } else {
-                    lv_obj_add_flag(mp_state.poison_badges[i], LV_OBJ_FLAG_HIDDEN);
+                    mp_set_visible(mp_state.poison_badges[i], false);
                 }
             }
 
@@ -1163,15 +1245,15 @@ void refresh_multiplayer_ui(void)
                 if (show_storm) {
                     char sbuf[12];
                     snprintf(sbuf, sizeof(sbuf), "%d", storm_val);
-                    lv_label_set_text(mp_state.storm_labels[i], sbuf);
-                    lv_obj_set_size(mp_state.storm_badges[i], badge_w, badge_h);
-                    lv_obj_set_style_radius(mp_state.storm_badges[i], badge_h / 2, 0);
-                    lv_obj_clear_flag(mp_state.storm_badges[i], LV_OBJ_FLAG_HIDDEN);
+                    mp_set_text_if_changed(mp_state.storm_labels[i], sbuf);
+                    mp_set_size_if_changed(mp_state.storm_badges[i], badge_w, badge_h);
+                    mp_set_radius_if_changed(mp_state.storm_badges[i], badge_h / 2);
+                    mp_set_visible(mp_state.storm_badges[i], true);
                     row_objs[row_cnt] = mp_state.storm_badges[i];
                     row_w[row_cnt] = badge_w;
                     row_cnt++;
                 } else {
-                    lv_obj_add_flag(mp_state.storm_badges[i], LV_OBJ_FLAG_HIDDEN);
+                    mp_set_visible(mp_state.storm_badges[i], false);
                 }
             }
 
@@ -1186,7 +1268,7 @@ void refresh_multiplayer_ui(void)
                 cur_x = (lv_coord_t)(-total_w / 2);
                 for (r = 0; r < row_cnt; r++) {
                     lv_coord_t ox = (lv_coord_t)(cur_x + row_w[r] / 2);
-                    lv_obj_align(row_objs[r], LV_ALIGN_CENTER, bx + ox, by + icon_y);
+                    mp_align_if_changed(row_objs[r], LV_ALIGN_CENTER, bx + ox, by + icon_y);
                     apply_object_rotation(row_objs[r], angle, -ox, -icon_y);
                     cur_x += row_w[r] + gap;
                 }
@@ -1194,36 +1276,35 @@ void refresh_multiplayer_ui(void)
 
             /* Turn / Winner pill: sits cleanly at icon_y when no icons, or tucked below icons row */
             if (mp_state.turn_btns[i] != NULL && mp_state.turn_labels[i] != NULL) {
-                lv_coord_t pill_w = is_crowded ? 48 : (layout->panel_count == 2 ? 68 : 60);
-                lv_coord_t pill_h = is_crowded ? 16 : (layout->panel_count == 2 ? 20 : 18);
-                lv_coord_t turn_y = (row_cnt > 0)
-                                        ? ((is_crowded ? 50 : (layout->panel_count == 2 ? 69 : 61)) + clk_shift_icon)
-                                        : icon_y;
+                if (is_winner_here || is_turn_here) {
+                    lv_coord_t pill_w = is_crowded ? 48 : (layout->panel_count == 2 ? 68 : 60);
+                    lv_coord_t pill_h = is_crowded ? 16 : (layout->panel_count == 2 ? 20 : 18);
+                    lv_coord_t turn_y = (row_cnt > 0)
+                                            ? ((is_crowded ? 50 : (layout->panel_count == 2 ? 69 : 61)) + clk_shift_icon)
+                                            : icon_y;
 
-                lv_obj_set_size(mp_state.turn_btns[i], pill_w, pill_h);
-                lv_obj_set_style_radius(mp_state.turn_btns[i], pill_h / 2, 0);
-                lv_obj_set_style_text_font(mp_state.turn_labels[i], &lv_font_montserrat_12, 0);
+                    mp_set_size_if_changed(mp_state.turn_btns[i], pill_w, pill_h);
+                    mp_set_radius_if_changed(mp_state.turn_btns[i], pill_h / 2);
+                    mp_set_text_font_if_changed(mp_state.turn_labels[i], &lv_font_montserrat_12);
 
-                if (is_winner_here) {
-                    lv_label_set_text(mp_state.turn_labels[i], is_crowded ? "WIN" : (LV_SYMBOL_OK " WIN"));
-                    lv_obj_set_style_bg_color(mp_state.turn_btns[i], lv_color_hex(0xFFD60A), 0);
-                    lv_obj_set_style_border_color(mp_state.turn_btns[i], lv_color_white(), 0);
-                    lv_obj_set_style_text_color(mp_state.turn_labels[i], lv_color_black(), 0);
-                    lv_obj_clear_flag(mp_state.turn_btns[i], LV_OBJ_FLAG_HIDDEN);
-                    lv_obj_align(mp_state.turn_btns[i], LV_ALIGN_CENTER, bx, by + turn_y);
-                    apply_object_rotation(mp_state.turn_btns[i], angle, 0, -turn_y);
-                } else if (is_turn_here) {
-                    char turn_buf[20];
-                    snprintf(turn_buf, sizeof(turn_buf), is_crowded ? "T%d" : "Turn %d", game_turn_number);
-                    lv_label_set_text(mp_state.turn_labels[i], turn_buf);
-                    lv_obj_set_style_bg_color(mp_state.turn_btns[i], lv_color_hex(0x1C1C1E), 0);
-                    lv_obj_set_style_border_color(mp_state.turn_btns[i], lv_color_white(), 0);
-                    lv_obj_set_style_text_color(mp_state.turn_labels[i], lv_color_white(), 0);
-                    lv_obj_clear_flag(mp_state.turn_btns[i], LV_OBJ_FLAG_HIDDEN);
-                    lv_obj_align(mp_state.turn_btns[i], LV_ALIGN_CENTER, bx, by + turn_y);
+                    if (is_winner_here) {
+                        mp_set_text_if_changed(mp_state.turn_labels[i], is_crowded ? "WIN" : (LV_SYMBOL_OK " WIN"));
+                        mp_set_bg_color_if_changed(mp_state.turn_btns[i], lv_color_hex(0xFFD60A));
+                        mp_set_border_color_if_changed(mp_state.turn_btns[i], lv_color_white());
+                        mp_set_text_color_if_changed(mp_state.turn_labels[i], lv_color_black());
+                    } else {
+                        char turn_buf[20];
+                        snprintf(turn_buf, sizeof(turn_buf), is_crowded ? "T%d" : "Turn %d", game_turn_number);
+                        mp_set_text_if_changed(mp_state.turn_labels[i], turn_buf);
+                        mp_set_bg_color_if_changed(mp_state.turn_btns[i], lv_color_hex(0x1C1C1E));
+                        mp_set_border_color_if_changed(mp_state.turn_btns[i], lv_color_white());
+                        mp_set_text_color_if_changed(mp_state.turn_labels[i], lv_color_white());
+                    }
+                    mp_set_visible(mp_state.turn_btns[i], true);
+                    mp_align_if_changed(mp_state.turn_btns[i], LV_ALIGN_CENTER, bx, by + turn_y);
                     apply_object_rotation(mp_state.turn_btns[i], angle, 0, -turn_y);
                 } else {
-                    lv_obj_add_flag(mp_state.turn_btns[i], LV_OBJ_FLAG_HIDDEN);
+                    mp_set_visible(mp_state.turn_btns[i], false);
                 }
             }
         }
@@ -1231,7 +1312,7 @@ void refresh_multiplayer_ui(void)
         /* Compact, non-clipping Per-player Chess Clock pill */
         if (mp_state.chess_btns[i] != NULL && mp_state.chess_labels[i] != NULL) {
             if (chess_timer_mode == CHESS_TIMER_OFF || player_eliminated[p]) {
-                lv_obj_add_flag(mp_state.chess_btns[i], LV_OBJ_FLAG_HIDDEN);
+                mp_set_visible(mp_state.chess_btns[i], false);
             } else {
                 char tbuf[20];
                 int32_t total_sec = (chess_player_ms[p] + 999) / 1000;
@@ -1243,56 +1324,48 @@ void refresh_multiplayer_ui(void)
                 lv_coord_t ch = is_crowded ? 24 : (layout->panel_count == 2 ? 30 : 28);
                 lv_coord_t cy_off = is_crowded ? 33 : (layout->panel_count == 2 ? 51 : 41);
 
-                lv_obj_set_size(mp_state.chess_btns[i], cw, ch);
-                lv_obj_set_style_radius(mp_state.chess_btns[i], ch / 2, 0);
-                lv_obj_set_style_border_width(mp_state.chess_btns[i], 1, 0);
-                lv_obj_set_style_border_color(mp_state.chess_btns[i],
-                    is_active ? lv_color_hex(0x30D158) : lv_color_hex(0x666666), 0);
-                lv_obj_set_style_text_font(mp_state.chess_labels[i],
-                    is_crowded ? &lv_font_montserrat_14 : &lv_font_montserrat_16, 0);
+                mp_set_size_if_changed(mp_state.chess_btns[i], cw, ch);
+                mp_set_radius_if_changed(mp_state.chess_btns[i], ch / 2);
+                mp_set_border_width_if_changed(mp_state.chess_btns[i], 1);
+                mp_set_border_color_if_changed(mp_state.chess_btns[i],
+                    is_active ? lv_color_hex(0x30D158) : lv_color_hex(0x666666));
+                mp_set_text_font_if_changed(mp_state.chess_labels[i],
+                    is_crowded ? &lv_font_montserrat_14 : &lv_font_montserrat_16);
 
                 if (is_active && !chess_timer_running && !is_crowded) {
                     snprintf(tbuf, sizeof(tbuf), LV_SYMBOL_PAUSE " %d:%02d", mins, secs);
                 } else {
                     snprintf(tbuf, sizeof(tbuf), "%d:%02d", mins, secs);
                 }
-                lv_label_set_text(mp_state.chess_labels[i], tbuf);
+                mp_set_text_if_changed(mp_state.chess_labels[i], tbuf);
 
                 if (is_active) {
                     if (flagged) {
-                        lv_obj_set_style_bg_color(mp_state.chess_btns[i], lv_color_hex(0xD50000), 0);
-                        lv_obj_set_style_text_color(mp_state.chess_labels[i], lv_color_white(), 0);
+                        mp_set_bg_color_if_changed(mp_state.chess_btns[i], lv_color_hex(0xD50000));
+                        mp_set_text_color_if_changed(mp_state.chess_labels[i], lv_color_white());
                     } else if (!chess_timer_running) {
-                        lv_obj_set_style_bg_color(mp_state.chess_btns[i], lv_color_hex(0xFFB300), 0);
-                        lv_obj_set_style_text_color(mp_state.chess_labels[i], lv_color_black(), 0);
+                        mp_set_bg_color_if_changed(mp_state.chess_btns[i], lv_color_hex(0xFFB300));
+                        mp_set_text_color_if_changed(mp_state.chess_labels[i], lv_color_black());
                     } else {
-                        lv_obj_set_style_bg_color(mp_state.chess_btns[i], lv_color_hex(0x141414), 0);
-                        lv_obj_set_style_text_color(mp_state.chess_labels[i], lv_color_hex(0x30D158), 0);
+                        mp_set_bg_color_if_changed(mp_state.chess_btns[i], lv_color_hex(0x141414));
+                        mp_set_text_color_if_changed(mp_state.chess_labels[i], lv_color_hex(0x30D158));
                     }
-                    lv_obj_set_style_bg_opa(mp_state.chess_btns[i], LV_OPA_COVER, 0);
+                    mp_set_bg_opa_if_changed(mp_state.chess_btns[i], LV_OPA_COVER);
                 } else {
-                    lv_obj_set_style_bg_color(mp_state.chess_btns[i], lv_color_hex(0x141414), 0);
-                    lv_obj_set_style_bg_opa(mp_state.chess_btns[i], LV_OPA_70, 0);
-                    lv_obj_set_style_text_color(mp_state.chess_labels[i], lv_color_hex(0xDDDDDD), 0);
+                    mp_set_bg_color_if_changed(mp_state.chess_btns[i], lv_color_hex(0x141414));
+                    mp_set_bg_opa_if_changed(mp_state.chess_btns[i], LV_OPA_70);
+                    mp_set_text_color_if_changed(mp_state.chess_labels[i], lv_color_hex(0xDDDDDD));
                 }
 
-                lv_obj_clear_flag(mp_state.chess_btns[i], LV_OBJ_FLAG_HIDDEN);
-                lv_obj_align(mp_state.chess_btns[i], LV_ALIGN_CENTER, bx, by - cy_off);
+                mp_set_visible(mp_state.chess_btns[i], true);
+                mp_align_if_changed(mp_state.chess_btns[i], LV_ALIGN_CENTER, bx, by - cy_off);
                 apply_object_rotation(mp_state.chess_btns[i], angle, 0, cy_off);
             }
         }
 
-        /* Cartoony skull covering eliminated player's play area */
+        /* Cartoony skull covering eliminated player's play area (Z-order fixed at build time) */
         if (mp_state.skull_overlays[i] != NULL) {
-            if (player_eliminated[p]) {
-                lv_obj_clear_flag(mp_state.skull_overlays[i], LV_OBJ_FLAG_HIDDEN);
-                lv_obj_move_foreground(mp_state.skull_overlays[i]);
-                lv_obj_invalidate(mp_state.skull_overlays[i]);
-                if (life_lbl != NULL) lv_obj_add_flag(life_lbl, LV_OBJ_FLAG_HIDDEN);
-            } else {
-                lv_obj_add_flag(mp_state.skull_overlays[i], LV_OBJ_FLAG_HIDDEN);
-                if (life_lbl != NULL) lv_obj_clear_flag(life_lbl, LV_OBJ_FLAG_HIDDEN);
-            }
+            mp_set_visible(mp_state.skull_overlays[i], player_eliminated[p]);
         }
 
         /* Blitz Mode Hourglass Counter at bottom of each player's play area */
@@ -1303,16 +1376,16 @@ void refresh_multiplayer_ui(void)
                 /* Centered neatly right below the Turn button */
                 lv_coord_t hg_y = is_crowded ? 58 : (layout->panel_count == 2 ? 84 : 74);
                 snprintf(hbuf, sizeof(hbuf), "%d", hg);
-                lv_label_set_text(mp_state.hg_labels[i], hbuf);
-                lv_obj_set_style_text_color(mp_state.hg_labels[i],
-                    (hg == 0) ? lv_color_hex(0xFF453A) : lv_color_hex(0xFFD60A), 0);
-                lv_obj_set_style_border_color(mp_state.hg_badges[i],
-                    (hg == 0) ? lv_color_hex(0xFF453A) : lv_color_hex(0xFFD60A), 0);
-                lv_obj_clear_flag(mp_state.hg_badges[i], LV_OBJ_FLAG_HIDDEN);
-                lv_obj_align(mp_state.hg_badges[i], LV_ALIGN_CENTER, bx, by + hg_y);
+                mp_set_text_if_changed(mp_state.hg_labels[i], hbuf);
+                mp_set_text_color_if_changed(mp_state.hg_labels[i],
+                    (hg == 0) ? lv_color_hex(0xFF453A) : lv_color_hex(0xFFD60A));
+                mp_set_border_color_if_changed(mp_state.hg_badges[i],
+                    (hg == 0) ? lv_color_hex(0xFF453A) : lv_color_hex(0xFFD60A));
+                mp_set_visible(mp_state.hg_badges[i], true);
+                mp_align_if_changed(mp_state.hg_badges[i], LV_ALIGN_CENTER, bx, by + hg_y);
                 apply_object_rotation(mp_state.hg_badges[i], angle, 0, -hg_y);
             } else {
-                lv_obj_add_flag(mp_state.hg_badges[i], LV_OBJ_FLAG_HIDDEN);
+                mp_set_visible(mp_state.hg_badges[i], false);
             }
         }
 
@@ -1324,16 +1397,16 @@ void refresh_multiplayer_ui(void)
                 lv_coord_t iy_off = is_crowded ? (clk_on ? -48 : -33)
                                                : (layout->panel_count == 2 ? -50 : (clk_on ? -58 : -40));
 
-                lv_obj_set_size(mp_state.status_badges[i], is_crowded ? 42 : 66, 17);
-                lv_label_set_text(mp_state.status_labels[i], is_crowded ? "INIT" : "INITIATIVE");
-                lv_obj_set_style_text_font(mp_state.status_labels[i], &lv_font_montserrat_12, 0);
-                lv_obj_set_style_bg_color(mp_state.status_badges[i], lv_color_hex(0x00897B), 0);
-                lv_obj_set_style_text_color(mp_state.status_labels[i], lv_color_white(), 0);
-                lv_obj_clear_flag(mp_state.status_badges[i], LV_OBJ_FLAG_HIDDEN);
-                lv_obj_align(mp_state.status_badges[i], LV_ALIGN_CENTER, bx + ix_off, by + iy_off);
+                mp_set_size_if_changed(mp_state.status_badges[i], is_crowded ? 42 : 66, 17);
+                mp_set_text_if_changed(mp_state.status_labels[i], is_crowded ? "INIT" : "INITIATIVE");
+                mp_set_text_font_if_changed(mp_state.status_labels[i], &lv_font_montserrat_12);
+                mp_set_bg_color_if_changed(mp_state.status_badges[i], lv_color_hex(0x00897B));
+                mp_set_text_color_if_changed(mp_state.status_labels[i], lv_color_white());
+                mp_set_visible(mp_state.status_badges[i], true);
+                mp_align_if_changed(mp_state.status_badges[i], LV_ALIGN_CENTER, bx + ix_off, by + iy_off);
                 apply_object_rotation(mp_state.status_badges[i], angle, -ix_off, -iy_off);
             } else {
-                lv_obj_add_flag(mp_state.status_badges[i], LV_OBJ_FLAG_HIDDEN);
+                mp_set_visible(mp_state.status_badges[i], false);
             }
         }
     }
@@ -1360,22 +1433,8 @@ void refresh_multiplayer_ui(void)
                                  !drag_attack_active &&
                                  !ui_mp_combat_modal_active() &&
                                  !ui_mp_counter_modal_active());
-        if (mp_rematch_pill != NULL) {
-            if (show_win_actions) {
-                lv_obj_clear_flag(mp_rematch_pill, LV_OBJ_FLAG_HIDDEN);
-                lv_obj_move_foreground(mp_rematch_pill);
-            } else {
-                lv_obj_add_flag(mp_rematch_pill, LV_OBJ_FLAG_HIDDEN);
-            }
-        }
-        if (mp_remake_pill != NULL) {
-            if (show_win_actions) {
-                lv_obj_clear_flag(mp_remake_pill, LV_OBJ_FLAG_HIDDEN);
-                lv_obj_move_foreground(mp_remake_pill);
-            } else {
-                lv_obj_add_flag(mp_remake_pill, LV_OBJ_FLAG_HIDDEN);
-            }
-        }
+        mp_set_visible(mp_rematch_pill, show_win_actions);
+        mp_set_visible(mp_remake_pill, show_win_actions);
     }
 
     /* Bottom-docked Floating Quick-Undo Pill (never covers the center Settings hub!) */
@@ -1383,15 +1442,16 @@ void refresh_multiplayer_ui(void)
         if (quick_undo_available() && !drag_attack_active) {
             char ubuf[36];
             snprintf(ubuf, sizeof(ubuf), LV_SYMBOL_REFRESH " %s", quick_undo_label());
-            lv_label_set_text(mp_undo_pill_lbl, ubuf);
-            lv_obj_clear_flag(mp_undo_pill, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_move_foreground(mp_undo_pill);
+            mp_set_text_if_changed(mp_undo_pill_lbl, ubuf);
+            mp_set_visible(mp_undo_pill, true);
         } else {
-            lv_obj_add_flag(mp_undo_pill, LV_OBJ_FLAG_HIDDEN);
+            mp_set_visible(mp_undo_pill, false);
         }
     }
+
     /* Tappable Sun/Moon Day/Night button on the neutral right equator */
     if (mp_day_night_btn != NULL) {
+        static int last_dn_painted = DAY_NIGHT_NONE;
         bool show_dn = (day_night_state != DAY_NIGHT_NONE &&
                         match_winner_player < 0 &&
                         !drag_attack_active &&
@@ -1400,20 +1460,25 @@ void refresh_multiplayer_ui(void)
                         !ui_mp_counter_modal_active());
         if (show_dn) {
             bool is_day = (day_night_state == DAY_NIGHT_DAY);
-            lv_obj_set_style_bg_color(mp_day_night_btn,
-                lv_color_hex(is_day ? 0x3A2800 : 0x161B38), 0);
-            lv_obj_set_style_border_color(mp_day_night_btn,
-                lv_color_hex(is_day ? 0xFFD60A : 0x64D2FF), 0);
-            lv_obj_clear_flag(mp_day_night_btn, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_move_foreground(mp_day_night_btn);
-            lv_obj_invalidate(mp_day_night_btn);
+            bool was_hidden = lv_obj_has_flag(mp_day_night_btn, LV_OBJ_FLAG_HIDDEN);
+            mp_set_bg_color_if_changed(mp_day_night_btn,
+                lv_color_hex(is_day ? 0x3A2800 : 0x161B38));
+            mp_set_border_color_if_changed(mp_day_night_btn,
+                lv_color_hex(is_day ? 0xFFD60A : 0x64D2FF));
+            mp_set_visible(mp_day_night_btn, true);
+            if (!was_hidden && last_dn_painted != day_night_state) {
+                lv_obj_invalidate(mp_day_night_btn);
+            }
+            last_dn_painted = day_night_state;
         } else {
-            lv_obj_add_flag(mp_day_night_btn, LV_OBJ_FLAG_HIDDEN);
+            mp_set_visible(mp_day_night_btn, false);
         }
     }
 
     /* ESP-NOW Active-Turn Mako Energy Border Ring (forms around the 360x360
-       screen perimeter on the knob of whoever's turn it currently is) */
+       screen perimeter on the knob of whoever's turn it currently is;
+       Z-order is fixed once in rebuild_multiplayer_layout() so dialing life
+       never triggers a 360x360 Z-order ping-pong flush!) */
     if (mp_mako_ring_overlay != NULL) {
         int local_seat = mp_is_espnow_seated(layout->panel_count) ? net_sync_get_local_seat() : -1;
         bool is_my_turn = (local_seat >= 0 &&
@@ -1430,8 +1495,7 @@ void refresh_multiplayer_ui(void)
             bool turn_just_arrived = (!mp_mako_ring_visible &&
                                       mp_mako_last_turn_player >= 0 &&
                                       mp_mako_last_turn_player != turn_active_player);
-            lv_obj_clear_flag(mp_mako_ring_overlay, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_move_foreground(mp_mako_ring_overlay);
+            mp_set_visible(mp_mako_ring_overlay, true);
             if (turn_just_arrived) {
                 lv_anim_del(&mp_mako_sweep_deg, mp_mako_anim_cb);
                 mp_mako_sweep_deg = 12;
@@ -1454,7 +1518,7 @@ void refresh_multiplayer_ui(void)
                 lv_anim_del(&mp_mako_sweep_deg, mp_mako_anim_cb);
                 mp_mako_ring_visible = false;
             }
-            lv_obj_add_flag(mp_mako_ring_overlay, LV_OBJ_FLAG_HIDDEN);
+            mp_set_visible(mp_mako_ring_overlay, false);
         }
         if (!player_selection_animation_active() && turn_active_player >= 0) {
             mp_mako_last_turn_player = turn_active_player;
@@ -1462,30 +1526,9 @@ void refresh_multiplayer_ui(void)
     }
 
     if (mp_hub_btn != NULL) {
-        if (drag_attack_active || monarch_drag_active ||
-            ui_mp_combat_modal_active() || ui_mp_counter_modal_active()) {
-            lv_obj_add_flag(mp_hub_btn, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            lv_obj_clear_flag(mp_hub_btn, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_move_foreground(mp_hub_btn);
-        }
-    }
-    if (monarch_drag_active && monarch_drag_overlay != NULL) {
-        lv_obj_move_foreground(monarch_drag_overlay);
-    }
-    if (monarch_draw_frame > 0) {
-        if (monarch_draw_overlay != NULL) lv_obj_move_foreground(monarch_draw_overlay);
-        if (monarch_draw_lbl != NULL) lv_obj_move_foreground(monarch_draw_lbl);
-    }
-    if (ui_mp_combat_modal_active()) {
-        lv_obj_move_foreground(combat_modal);
-    }
-    if (ui_mp_counter_modal_active()) {
-        lv_obj_move_foreground(counter_modal);
-    }
-    if (confetti_frames_left > 0) {
-        if (confetti_overlay != NULL) lv_obj_move_foreground(confetti_overlay);
-        if (confetti_banner != NULL) lv_obj_move_foreground(confetti_banner);
+        bool hide_hub = (drag_attack_active || monarch_drag_active ||
+                         ui_mp_combat_modal_active() || ui_mp_counter_modal_active());
+        mp_set_visible(mp_hub_btn, !hide_hub);
     }
 
     /* Update K718 13-LED ring (15% brightness, active player's turn only) */
@@ -3448,6 +3491,11 @@ void rebuild_multiplayer_layout(int track)
             mp_state.turn_btns[i] = tbtn;
             mp_state.turn_labels[i] = tlbl;
         }
+
+        /* Keep skull overlay permanently topmost within its panel */
+        if (mp_state.skull_overlays[i] != NULL) {
+            lv_obj_move_foreground(mp_state.skull_overlays[i]);
+        }
     }
 
     if (layout->panel_count > 0 && spec_is_wedge(&layout->panels[0])) {
@@ -3898,6 +3946,28 @@ void rebuild_multiplayer_layout(int track)
     lv_obj_add_flag(hg_break_lbl, LV_OBJ_FLAG_HIDDEN);
 
     mp_battery_icon = add_low_battery_icon(screen_multiplayer);
+
+    /* Establish fixed canonical Z-order once so refresh_multiplayer_ui() never
+       ping-pongs lv_obj_move_foreground() on 360x360 overlays every tick. */
+    if (selection_border_overlay != NULL) lv_obj_move_foreground(selection_border_overlay);
+    if (mp_mako_ring_overlay != NULL)     lv_obj_move_foreground(mp_mako_ring_overlay);
+    if (mp_rematch_pill != NULL)          lv_obj_move_foreground(mp_rematch_pill);
+    if (mp_remake_pill != NULL)           lv_obj_move_foreground(mp_remake_pill);
+    if (mp_undo_pill != NULL)             lv_obj_move_foreground(mp_undo_pill);
+    if (mp_day_night_btn != NULL)         lv_obj_move_foreground(mp_day_night_btn);
+    if (mp_hub_btn != NULL)               lv_obj_move_foreground(mp_hub_btn);
+    if (drag_overlay != NULL)             lv_obj_move_foreground(drag_overlay);
+    if (drag_badge != NULL)               lv_obj_move_foreground(drag_badge);
+    if (monarch_drag_overlay != NULL)     lv_obj_move_foreground(monarch_drag_overlay);
+    if (monarch_draw_overlay != NULL)     lv_obj_move_foreground(monarch_draw_overlay);
+    if (monarch_draw_lbl != NULL)         lv_obj_move_foreground(monarch_draw_lbl);
+    if (hg_break_overlay != NULL)         lv_obj_move_foreground(hg_break_overlay);
+    if (hg_break_lbl != NULL)             lv_obj_move_foreground(hg_break_lbl);
+    if (combat_modal != NULL)             lv_obj_move_foreground(combat_modal);
+    if (counter_modal != NULL)            lv_obj_move_foreground(counter_modal);
+    if (confetti_overlay != NULL)         lv_obj_move_foreground(confetti_overlay);
+    if (confetti_banner != NULL)          lv_obj_move_foreground(confetti_banner);
+    if (mp_battery_icon != NULL)          lv_obj_move_foreground(mp_battery_icon);
 
     refresh_multiplayer_ui();
 }

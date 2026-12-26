@@ -176,8 +176,10 @@ extern "C" void knob_set_cpu_mhz(uint32_t mhz)
 
 void loop()
 {
+  static uint32_t light_sleep_hold_until_ms = 0;
   uint32_t time_till_next;
 
+  scr_touch_poll_wake();
   knob_process_pending();
   knobby_net_process();
   knobby_web_bridge_process();
@@ -185,27 +187,24 @@ void loop()
   knobby_ota_process();
   time_till_next = lv_timer_handler();
 
-  // Dynamic 80/240 MHz CPU scaling during ESP-NOW gameplay:
-  // Stay at 240 MHz during input, animations, Scryfall/OTA, Phone Bridge, or audio; drop to
-  // 80 MHz while idle on the table listening for ESP-NOW packets (APB stays 80 MHz).
+  bool sleep_hold_active = ((int32_t)(millis() - light_sleep_hold_until_ms) < 0);
+
+  // Universal dynamic 80/240 MHz CPU scaling whenever awake:
+  // Stay at 240 MHz during input, animations, Scryfall/OTA/Phone Bridge, or audio;
+  // drop smoothly to 80 MHz while idle on the table (APB stays 80 MHz).
   if (!hw_is_sleep_charge_mode()) {
-    if (knobby_net_active()) {
-      bool need_boost = (lv_tick_elaps(hw_get_last_activity_tick()) < CPU_BOOST_HOLD_MS) ||
-                        knobby_scryfall_busy() ||
-                        knobby_ota_is_active() ||
-                        knobby_web_bridge_is_active() ||
-                        knobby_audio_is_active() ||
-                        (lv_anim_count_running() > 0);
-      knob_set_cpu_mhz(need_boost ? CPU_FREQ_ACTIVE : 80U);
-    } else {
-      knob_set_cpu_mhz(CPU_FREQ_ACTIVE);
-    }
+    bool need_boost = sleep_hold_active ||
+                      (lv_tick_elaps(hw_get_last_activity_tick()) < CPU_BOOST_HOLD_MS) ||
+                      knobby_scryfall_busy() ||
+                      knobby_ota_is_active() ||
+                      knobby_web_bridge_is_active() ||
+                      knobby_audio_is_active() ||
+                      (lv_anim_count_running() > 0);
+    knob_set_cpu_mhz(need_boost ? CPU_FREQ_ACTIVE : 80U);
   }
 
   // Light sleep powers down the modem and would drop ESP-NOW packets, so
   // Table Sync keeps the CPU on capped vTaskDelay idles instead.
-  static uint32_t light_sleep_hold_until_ms = 0;
-  bool sleep_hold_active = ((int32_t)(millis() - light_sleep_hold_until_ms) < 0);
   if (time_till_next >= ACTIVE_SLEEP_MIN_MS && !sleep_hold_active && !usb_host_active() && !knobby_net_active() && !knobby_scryfall_busy() && !wifi_is_enabled() && !knobby_ota_is_active() && !knobby_web_bridge_is_active() && !knobby_audio_is_active()) {
     uint8_t level_a = gpio_get_level((gpio_num_t)ROTARY_ENC_PIN_A);
     uint8_t level_b = gpio_get_level((gpio_num_t)ROTARY_ENC_PIN_B);
@@ -215,13 +214,16 @@ void loop()
     esp_light_sleep_start();
     gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_A);
     gpio_wakeup_disable((gpio_num_t)ROTARY_ENC_PIN_B);
+    /* Restore ANYEDGE interrupts on encoder pins after light sleep level-wakeup */
+    iot_knob_wake();
     if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) {
       /* Keep CPU awake briefly after a touch/encoder GPIO wake so the 4ms
-         rotary debounce timer and I2C touch read finish capturing the very
+         rotary debounce task and I2C touch read finish capturing the very
          first detent or tap cleanly without re-entering light sleep. */
       light_sleep_hold_until_ms = millis() + 80UL;
       if (TOUCH_PIN_NUM_INT >= 0 && gpio_get_level((gpio_num_t)TOUCH_PIN_NUM_INT) == 0) {
         touch_irq_pending = true;
+        scr_touch_poll_wake();
       }
     }
   } else {

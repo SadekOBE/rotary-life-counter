@@ -261,6 +261,7 @@ int iot_knob_get_count_value(knob_handle_t h) { (void)h; return 0; }
 esp_err_t iot_knob_clear_count_value(knob_handle_t h) { (void)h; return ESP_OK; }
 esp_err_t iot_knob_resume(void) { return ESP_OK; }
 esp_err_t iot_knob_stop(void) { return ESP_OK; }
+void iot_knob_wake(void) {}
 esp_err_t knob_gpio_init(uint32_t gpio_num) { (void)gpio_num; return ESP_OK; }
 esp_err_t knob_gpio_deinit(uint32_t gpio_num) { (void)gpio_num; return ESP_OK; }
 uint8_t knob_gpio_get_key_level(void *gpio_num) { (void)gpio_num; return 0; }
@@ -711,6 +712,7 @@ const char *sim_haptic_pattern_name(int pattern)
 }
 
 void knobby_haptics_init(void) {}
+void knobby_haptics_sleep(void) {}
 
 void knobby_haptics_play(haptic_pattern_t pattern)
 {

@@ -1,5 +1,5 @@
 #ifndef KNOBBY_HAPTICS_H
-#define KNOBBY_H
+#define KNOBBY_HAPTICS_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -18,6 +18,7 @@ typedef enum {
 
 void knobby_haptics_init(void);
 void knobby_haptics_play(haptic_pattern_t pattern);
+void knobby_haptics_sleep(void);
 
 #ifdef __cplusplus
 }

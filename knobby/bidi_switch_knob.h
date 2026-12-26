@@ -132,6 +132,7 @@ extern "C"
      *     - ESP_ERR_INVALID_STATE   timer state is invalid
      */
     esp_err_t iot_knob_stop(void);
+    void iot_knob_wake(void);
 
     /**
      * @brief Initialize a GPIO pin for knob input.
