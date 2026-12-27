@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.60** (`KNOBBY_FW_VERSION_NUM 60`, `KNOBBY_FW_VERSION "v0.60"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.61** (`KNOBBY_FW_VERSION_NUM 61`, `KNOBBY_FW_VERSION "v0.61"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -219,6 +219,8 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.61**:
+  - **Root Character-Specific Vagabond Offline Artwork (`scripts/gen_root_art.py`, `knobby/src/mods/root/root_art.h/.c`, `root_game.h/.c`, `root_ui.c`):** Extracted and locally embedded 7 additional Vagabond character portraits (`Arbiter`, `Ranger`, `Scoundrel`, `Tinker`, `Vagrant`, `Ronin`, `Harrier`, alongside `Thief` = 20 total `160×108` 8-bit paletted portraits on seamless `#E8DBB8` parchment; `Adventurer` uses the default Vagabond portrait). Added `root_faction_art_idx()` and updated `load_draft_art()`/`load_play_art()` to resolve and cache art per character so both ADSET Draft cards and the Active Gameplay background display the exact Vagabond character (including two distinct portraits in 2-Vagabond games).
 - **v0.60**:
   - **Root ADSET Knaves/Vagabond Exclusion & 2-Vagabond Rules (`knobby/src/mods/root/root_game.h/.c`, `root_ui.c`):** Added 2nd Vagabond setup card (`ROOT_FACTION_VAGABOND_2 = 13`, reusing Vagabond offline art) with dynamic `5`/`2` Reach (`1st` drafted Vagabond = `5` Reach, `2nd` = `2` Reach) and guaranteed distinct Vagabond character cards (`vagabond_char_idx != vagabond2_char_idx`). Enforced mutual exclusion so Knaves of the Deepwood and Vagabond can never appear in the same ADSET draft pool, normalized lone Vagabonds to `5` Reach, and evaluated exact `5`/`2` Vagabond Reach inside `pool_min_valid_reach()` during fixed `17+` silent pool regeneration.
 - **v0.59**:

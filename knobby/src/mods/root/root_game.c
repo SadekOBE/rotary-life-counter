@@ -128,11 +128,35 @@ bool root_faction_is_vagabond(int fidx)
     return fidx == ROOT_FACTION_VAGABOND || fidx == ROOT_FACTION_VAGABOND_2;
 }
 
+static const uint8_t root_vb_char_art[ROOT_VB_CHAR_COUNT] = {
+    ROOT_ART_VB_THIEF,      /* 0: Thief */
+    ROOT_ART_VB_TINKER,     /* 1: Tinker */
+    ROOT_ART_VB_RANGER,     /* 2: Ranger */
+    ROOT_ART_VB_VAGRANT,    /* 3: Vagrant */
+    ROOT_ART_VB_ARBITER,    /* 4: Arbiter */
+    ROOT_ART_VB_SCOUNDREL,  /* 5: Scoundrel */
+    ROOT_ART_VB_THIEF,      /* 6: Adventurer (default Vagabond fallback) */
+    ROOT_ART_VB_RONIN,      /* 7: Ronin */
+    ROOT_ART_VB_HARRIER,    /* 8: Harrier */
+};
+
 int root_adset_vagabond_char(int fidx)
 {
     if (fidx == ROOT_FACTION_VAGABOND)   return root_match.vagabond_char_idx;
     if (fidx == ROOT_FACTION_VAGABOND_2) return root_match.vagabond2_char_idx;
     return -1;
+}
+
+int root_faction_art_idx(int fidx)
+{
+    if (fidx < 0 || fidx >= ROOT_FACTION_COUNT) return 0;
+    if (root_faction_is_vagabond(fidx)) {
+        int ch = root_adset_vagabond_char(fidx);
+        if (ch >= 0 && ch < ROOT_VB_CHAR_COUNT) {
+            return (int)root_vb_char_art[ch];
+        }
+    }
+    return (int)root_factions[fidx].art_idx;
 }
 
 int root_adset_pool_card_reach(int pool_idx)

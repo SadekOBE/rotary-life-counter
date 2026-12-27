@@ -187,9 +187,10 @@ static void load_draft_art(int faction_idx)
     ensure_art_buffers();
     if (root_art_buf_draft == NULL || draft_art_img == NULL) return;
     if (faction_idx < 0 || faction_idx >= ROOT_FACTION_COUNT) return;
-    if (root_art_draft_loaded != faction_idx) {
-        root_art_decode(root_factions[faction_idx].art_idx, root_art_buf_draft);
-        root_art_draft_loaded = faction_idx;
+    int art_idx = root_faction_art_idx(faction_idx);
+    if (root_art_draft_loaded != art_idx) {
+        root_art_decode(art_idx, root_art_buf_draft);
+        root_art_draft_loaded = art_idx;
     }
     lv_img_set_src(draft_art_img, &root_art_dsc_draft);
     lv_obj_invalidate(draft_art_img);
@@ -200,9 +201,10 @@ static void load_play_art(int faction_idx)
     ensure_art_buffers();
     if (root_art_buf_play == NULL || play_bg_img == NULL) return;
     if (faction_idx < 0 || faction_idx >= ROOT_FACTION_COUNT) return;
-    if (root_art_play_loaded != faction_idx) {
-        root_art_decode(root_factions[faction_idx].art_idx, root_art_buf_play);
-        root_art_play_loaded = faction_idx;
+    int art_idx = root_faction_art_idx(faction_idx);
+    if (root_art_play_loaded != art_idx) {
+        root_art_decode(art_idx, root_art_buf_play);
+        root_art_play_loaded = art_idx;
     }
     lv_img_set_src(play_bg_img, &root_art_dsc_play);
     lv_obj_invalidate(play_bg_img);
@@ -2276,6 +2278,14 @@ void root_ui_sim_open(int demo_screen)
         open_adset_draft();
         return;
     }
+    if (demo_screen == 12) {
+        /* Showcase character-specific Vagabond portrait on ADSET draft card (Scoundrel) */
+        root_match.pool_factions[0] = ROOT_FACTION_VAGABOND;
+        root_match.vagabond_char_idx = 5; /* Scoundrel */
+        root_match.draft_cursor = 0;
+        open_adset_draft();
+        return;
+    }
     /* Complete draft cleanly for Ready / Play / Overtime / Stats previews */
     while (!root_adset_draft_complete()) {
         for (int i = 0; i < root_match.pool_count; i++) {
@@ -2287,9 +2297,13 @@ void root_ui_sim_open(int demo_screen)
     }
     if (demo_screen == 7) { open_ready_screen(); return; }
     root_match_start();
+    if (demo_screen == 13) {
+        root_match.seat_factions[0]  = ROOT_FACTION_VAGABOND;
+        root_match.vagabond_char_idx = 8; /* Harrier */
+    }
     root_match.match_elapsed_sec = 765;
     root_match.turn_elapsed_sec  = (demo_screen == 10) ? 195U : 42U;
-    if (demo_screen == 8 || demo_screen == 10) { open_play_screen(); return; }
+    if (demo_screen == 8 || demo_screen == 10 || demo_screen == 13) { open_play_screen(); return; }
     char sbanner[48];
     snprintf(sbanner, sizeof(sbanner), LV_SYMBOL_OK " %s (3rd) Won!", root_match.seat_names[2]);
     root_db_record_match(2);

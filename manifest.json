@@ -1,6 +1,6 @@
 {
-  "version": 60,
-  "label": "v0.60",
-  "notes": "Add Root ADSET Knaves/Vagabond mutual exclusion and 2-Vagabond support (1st Vagabond = 5 Reach, 2nd Vagabond = 2 Reach, guaranteed distinct Vagabond character cards, evaluated in fixed 17+ min-reach pool regeneration)",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.60/rotary-life-counter.bin"
+  "version": 61,
+  "label": "v0.61",
+  "notes": "Add character-specific offline Vagabond artwork in Root (Arbiter, Ranger, Scoundrel, Thief, Tinker, Vagrant, Ronin, and Harrier) shown on both ADSET Draft cards and the full-screen Active Gameplay background",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.61/rotary-life-counter.bin"
 }

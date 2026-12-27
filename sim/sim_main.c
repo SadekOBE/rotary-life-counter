@@ -256,6 +256,8 @@ static void nav_root_ready(void)        { root_ui_sim_open(7); }
 static void nav_root_play(void)          { root_ui_sim_open(8); }
 static void nav_root_play_overtime(void) { root_ui_sim_open(10); }
 static void nav_root_draft_knaves(void)  { root_ui_sim_open(11); }
+static void nav_root_draft_vb(void)      { root_ui_sim_open(12); }
+static void nav_root_play_vb(void)       { root_ui_sim_open(13); }
 static void nav_root_stats(void)         { root_ui_sim_open(9); }
 
 static const screen_entry_t all_screens[] = {
@@ -278,9 +280,11 @@ static const screen_entry_t all_screens[] = {
     {"root-draft",         nav_root_draft},
     {"root-draft-locked",  nav_root_draft_locked},
     {"root-draft-knaves",  nav_root_draft_knaves},
+    {"root-draft-vb",      nav_root_draft_vb},
     {"root-ready",         nav_root_ready},
     {"root-play",          nav_root_play},
     {"root-play-overtime", nav_root_play_overtime},
+    {"root-play-vb",       nav_root_play_vb},
     {"root-stats",         nav_root_stats},
     {"match-setup",       nav_match_setup},
     {"table-setup",       nav_table_setup},

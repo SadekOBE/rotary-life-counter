@@ -155,6 +155,7 @@ bool root_roster_add(const char *name);
 /* Official Reach & ADSET A.8.2 Logic */
 bool root_faction_is_vagabond(int fidx);
 int  root_adset_vagabond_char(int fidx);
+int  root_faction_art_idx(int fidx);
 int  root_adset_pool_card_reach(int pool_idx);
 int  root_min_reach(int player_count);
 int  root_adset_current_reach(void);
