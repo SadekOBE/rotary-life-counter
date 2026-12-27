@@ -25,6 +25,7 @@ extern "C" {
 #define ROOT_FACTION_KNAVES     12
 
 #define ROOT_TURN_OVERTIME_SEC  180U           /* 3-minute turn overtime threshold */
+#define ROOT_MIN_REACH_FIXED    17             /* Fixed minimum Reach regardless of player count */
 
 #define ROOT_DB_PATH            "/mod_root.dat"
 #define ROOT_DB_MAGIC           0x524F4F54UL   /* 'ROOT' */
@@ -33,7 +34,6 @@ extern "C" {
 typedef enum {
     ROOT_LOCK_NONE           = 0,
     ROOT_LOCK_LAST_INSURGENT = 1, /* A.8.2 II: last dealt card is Insurgent & no Militant drafted yet */
-    ROOT_LOCK_REACH          = 2, /* Picking this card would make Viable Reach unreachable */
 } root_lock_reason_t;
 
 typedef struct {

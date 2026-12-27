@@ -85,19 +85,6 @@ static void shuffle_ints(int *arr, int n)
     }
 }
 
-static void sort_desc(int *arr, int n)
-{
-    for (int i = 0; i < n - 1; i++) {
-        for (int j = i + 1; j < n; j++) {
-            if (arr[j] > arr[i]) {
-                int tmp = arr[i];
-                arr[i] = arr[j];
-                arr[j] = tmp;
-            }
-        }
-    }
-}
-
 static bool str_eq_ci(const char *a, const char *b)
 {
     if (!a || !b) return false;
@@ -135,17 +122,11 @@ const char *root_ordinal(int pos_1based)
     }
 }
 
-/* Official Viable Reach Sums: 2P=17+, 3P=18+, 4P=21+, 5P=25+, 6P=28+ */
+/* Fixed minimum Reach of 17 regardless of player count */
 int root_min_reach(int player_count)
 {
-    switch (player_count) {
-    case 2:  return 17;
-    case 3:  return 18;
-    case 4:  return 21;
-    case 5:  return 25;
-    case 6:  return 28;
-    default: return 21;
-    }
+    (void)player_count;
+    return ROOT_MIN_REACH_FIXED;
 }
 
 int root_adset_target_reach(void)
@@ -424,72 +405,34 @@ void root_adset_roll_seats(void)
     }
 }
 
-/* Check whether choosing `cand_idx` still allows remaining picks to achieve
-   at least `target_reach` while honoring A.8.2 Rule II (Lock Last Insurgent). */
-static bool can_reach_target_after_pick(int cand_idx)
+/* Computes the minimum possible total Reach of any valid completed draft
+   (player_count picks out of pool_count = player_count + 1) that includes
+   at least one Militant faction (guaranteed by A.8.2 Rule II locking the
+   last Insurgent until a Militant is drafted). */
+static int pool_min_valid_reach(void)
 {
-    int target = root_adset_target_reach();
-    int cur_reach = root_adset_current_reach();
-    int cand_f = root_match.pool_factions[cand_idx];
-    int new_reach = cur_reach + root_factions[cand_f].reach;
-    int rem_picks = (root_match.player_count - 1) - root_match.draft_pick_step;
-    if (rem_picks <= 0) {
-        return new_reach >= target;
+    int pool_n = root_match.pool_count;
+    int total_reach = 0;
+    int total_militants = 0;
+    for (int i = 0; i < pool_n; i++) {
+        int fi = root_match.pool_factions[i];
+        total_reach += root_factions[fi].reach;
+        if (root_factions[fi].is_militant) total_militants++;
     }
+    if (total_militants <= 0) return 0;
 
-    bool new_mil = root_match.militant_drafted || root_factions[cand_f].is_militant;
-    int last_idx = root_match.pool_count - 1;
-    bool last_is_locked_insurgent =
-        (!new_mil &&
-         last_idx != cand_idx &&
-         root_match.pool_picked_by[last_idx] < 0 &&
-         !root_factions[root_match.pool_factions[last_idx]].is_militant);
-
-    /* Case 1: Pick top `rem_picks` from all remaining cards (excluding locked last card if still locked) */
-    int avail[ROOT_MAX_POOL];
-    int avail_n = 0;
-    for (int i = 0; i < root_match.pool_count; i++) {
-        if (i == cand_idx || root_match.pool_picked_by[i] >= 0) continue;
-        if (last_is_locked_insurgent && i == last_idx) continue;
-        avail[avail_n++] = root_factions[root_match.pool_factions[i]].reach;
-    }
-    if (avail_n >= rem_picks) {
-        sort_desc(avail, avail_n);
-        int best = new_reach;
-        for (int i = 0; i < rem_picks; i++) best += avail[i];
-        if (best >= target) return true;
-    }
-
-    /* Case 2: If last card is currently a locked Insurgent and rem_picks >= 2,
-       we could unlock it by picking any remaining Militant first, then taking last card */
-    if (last_is_locked_insurgent && rem_picks >= 2) {
-        int best_mil_idx = -1;
-        int best_mil_reach = -1;
-        for (int i = 0; i < root_match.pool_count; i++) {
-            if (i == cand_idx || i == last_idx || root_match.pool_picked_by[i] >= 0) continue;
-            int fi = root_match.pool_factions[i];
-            if (root_factions[fi].is_militant && root_factions[fi].reach > best_mil_reach) {
-                best_mil_reach = root_factions[fi].reach;
-                best_mil_idx = i;
-            }
-        }
-        if (best_mil_idx >= 0) {
-            int other[ROOT_MAX_POOL];
-            int other_n = 0;
-            for (int i = 0; i < root_match.pool_count; i++) {
-                if (i == cand_idx || i == best_mil_idx || root_match.pool_picked_by[i] >= 0) continue;
-                other[other_n++] = root_factions[root_match.pool_factions[i]].reach;
-            }
-            if (other_n >= rem_picks - 1) {
-                sort_desc(other, other_n);
-                int best = new_reach + best_mil_reach;
-                for (int i = 0; i < rem_picks - 1; i++) best += other[i];
-                if (best >= target) return true;
-            }
+    int min_reach = 9999;
+    for (int skip = 0; skip < pool_n; skip++) {
+        int fi = root_match.pool_factions[skip];
+        /* Skipping this card is only valid if at least 1 Militant remains picked */
+        int rem_mil = total_militants - (root_factions[fi].is_militant ? 1 : 0);
+        if (rem_mil < 1) continue;
+        int draft_reach = total_reach - root_factions[fi].reach;
+        if (draft_reach < min_reach) {
+            min_reach = draft_reach;
         }
     }
-
-    return false;
+    return (min_reach == 9999) ? 0 : min_reach;
 }
 
 root_lock_reason_t root_adset_lock_reason(int pool_idx)
@@ -506,11 +449,6 @@ root_lock_reason_t root_adset_lock_reason(int pool_idx)
         !root_match.militant_drafted &&
         !root_factions[fidx].is_militant) {
         return ROOT_LOCK_LAST_INSURGENT;
-    }
-
-    /* Official Viable Reach Sum guard (17+/18+/21+/25+/28+) */
-    if (!can_reach_target_after_pick(pool_idx)) {
-        return ROOT_LOCK_REACH;
     }
 
     return ROOT_LOCK_NONE;
@@ -571,9 +509,10 @@ void root_adset_deal_factions(void)
         if (root_factions[i].is_militant) militants[m_count++] = i;
     }
 
-    /* Repeatedly deal per A.8.2 until the pool satisfies Viable Reach Sums
-       (2P: 17+, 3P: 18+, 4P: 21+, 5P: 25+, 6P: 28+). */
-    for (int attempt = 0; attempt < 200; attempt++) {
+    /* Silently regenerate per A.8.2 until the minimum possible valid draft
+       Reach (assuming >= 1 Militant pick) is at least ROOT_MIN_REACH_FIXED (17).
+       Only the final valid pool is ever shown to players. */
+    for (int attempt = 0; attempt < 500; attempt++) {
         root_match.pool_count       = pool_n;
         root_match.militant_drafted = false;
         root_match.draft_pick_step  = 0;
@@ -607,15 +546,9 @@ void root_adset_deal_factions(void)
             }
         }
 
-        /* Verify pool has at least one valid pick that leads to Viable Reach Sum */
-        bool viable = false;
-        for (int i = 0; i < pool_n; i++) {
-            if (root_adset_can_pick(i)) {
-                viable = true;
-                break;
-            }
+        if (pool_min_valid_reach() >= ROOT_MIN_REACH_FIXED) {
+            break;
         }
-        if (viable) break;
     }
 
     /* Deal Vagabond character card (Rule III) & Knaves 4 Captain cards (Rule IV) */

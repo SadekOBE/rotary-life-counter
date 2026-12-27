@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.58** (`KNOBBY_FW_VERSION_NUM 58`, `KNOBBY_FW_VERSION "v0.58"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.59** (`KNOBBY_FW_VERSION_NUM 59`, `KNOBBY_FW_VERSION "v0.59"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -113,10 +113,51 @@ A **single auto-detecting ESP32-S3 binary** runs on both supported hardware revi
 - **Enabled LVGL Montserrat Fonts (`knobby/lv_conf.h`)**: ONLY `12`, `14`, `16`, `22`, `32` (plus custom files in `knobby/src/fonts/`: bold `36/44/56/116`, regular `48`, mana icons `16`). Using any other `lv_font_montserrat_*` size (e.g., `10`, `18`, `20`, `24`) will fail to compile. Note: custom `lv_font_montserrat_bold_56` is a numeric subset (`space, +, -, 0-9, =`) and does **not** contain `%`; use `lv_font_montserrat_32` (or `12/14/16/22`) whenever rendering `%` or text.
 - **External Libraries**: None beyond ESP32 Core `3.3.12` built-ins, already-installed libraries (`lvgl 8.3.11`, `ESP32_IO_Expander`, `ESP32_Display_Panel`, `esp-lib-utils`, `TJpg_Decoder`), and single-header `stb_image.h` (`https://raw.githubusercontent.com/nothings/stb/master/stb_image.h`).
 
-### 4.5 Multi-Game Mod Architecture (`src/core/` + `src/mods/<game>/`)
-- **Plugin Registry (`knobby/src/core/game_registry.h/.c`)**: Each game registers a `game_mod_t` descriptor in `game_registry_register_all()` with its unique `game_mod_id_t`, display name, accent color, Home Screen symbol builder (`build_symbol`), screen ownership check (`owns_screen`), lifecycle (`init`, `enter`, `exit`, `on_reset`), and input/routing hooks (`on_knob`, `on_swipe`, `on_back`, `is_gameplay_screen`, `on_gameplay_wake`, `suppress_touch_click_sfx`, `on_boot_sync`).
-- **Home Screen Dial Carousel (`knobby/src/core/welcome.c/.h`)**: `screen_welcome_game` renders registered games dynamically. Turning the rotary dial on `screen_welcome_game` scrolls through games via `welcome_carousel_step()`; `<`/`>` chevron arrows and multi-dot indicators appear automatically when `game_registry_count() > 1`.
-- **Strict Isolation**: Updating or adding a game under `knobby/src/mods/<game>/` never requires modifying MTG (`knobby/src/mods/mtg/`). Each new game mod uses its own SPIFFS file (`/mod_<id>.dat`), its own NVS namespace (`"rlc_<id>"`), and lazy-built LVGL screens in `enter()` to conserve RAM. Both `arduino-cli` (recursive `knobby/src/`) and `sim/Makefile` auto-discover `knobby/src/mods/*/*.c`.
+### 4.5 Working with the Modular Structure (`src/core/` & `src/mods/`)
+
+The firmware is intentionally split into **three isolated layers** so adding or updating one game never breaks another game:
+
+```text
+knobby/
+├── knobby.ino, knob.c/.h, knobby_*.cpp/.h   # Hardware drivers (display, encoder, Wi-Fi/SPIFFS, ESP-NOW, LEDs, audio, haptics, OTA)
+└── src/
+    ├── fonts/                               # Shared LVGL custom fonts
+    ├── core/                                # Shared platform UI & services (game-agnostic)
+    │   ├── game_registry.h/.c               # Plugin vtable (game_mod_t) & Home carousel roster
+    │   ├── welcome.c/.h                     # Dial-scrollable Home Screen carousel, battery pill, sync pill
+    │   ├── settings.c/.h, hw.c/.h           # Brightness, Volume, Battery, Auto-Dim, Sleep Charge, OTA
+    │   ├── storage.c/.h, knobby_kb.c/.h     # Shared NVS settings & full-screen QWERTY keyboard widget
+    │   ├── types.h, net_sync.h, intro.c/.h  # Shared types, ESP-NOW structs, boot intro, FF6 theme
+    └── mods/                                # Isolated game plugins (one folder per game!)
+        ├── README.md                        # Quick mod checklist
+        ├── mtg/                             # Magic: The Gathering (GAME_ID_MTG = 1)
+        └── root/                            # Root board game (GAME_ID_ROOT = 2)
+```
+
+#### Rules for Working in This Structure
+1. **Strict Game Isolation:**
+   - All screens, state, persistence, artwork, and rules for a game **must** stay inside `knobby/src/mods/<game>/`.
+   - Never import one mod's headers from another mod (e.g., `root/` must never `#include` from `mtg/`).
+   - If two games need a new shared capability (e.g., generic SPIFFS file I/O, LED ring solid color, clock tick SFX, keyboard widget), add a clean, game-agnostic helper in `knobby/src/core/` or the top-level hardware drivers (`knobby_leds`, `knobby_audio`, `knobby_scryfall`) and stub it in `sim/sim_stubs.c`.
+2. **Zero-Config Build Discovery:**
+   - `arduino-cli` automatically compiles every `.c`/`.cpp` file recursively under `knobby/src/`.
+   - `sim/Makefile` recursively auto-discovers `knobby/src/core/*.c` and `knobby/src/mods/*/*.c` for native headless (`knobby_sim`), desktop (`knobby_sdl2`), and Emscripten WASM (`web` / `embed`).
+   - Always use **relative includes** inside a mod (`"mygame_game.h"`, `"../../core/hw.h"`, `"../../../knobby_audio.h"`) so both `arduino-cli` and `sim/Makefile` resolve them identically with zero extra `-I` flags.
+3. **How to Add a New Game Mod (4-Step Recipe):**
+   1. **Create** `knobby/src/mods/<game>/` (typically `<game>_mod.h/.c`, `<game>_game.h/.c`, `<game>_ui.h/.c`, and optional `<game>_art.h/.c`).
+   2. **Assign the next stable enum ID** in `knobby/src/core/game_registry.h` (`GAME_ID_<GAME>`).
+   3. **Implement `game_mod_t`** in `<game>_mod.c`:
+      - `build_symbol(lv_obj_t *card_btn)` — draw the game's Home Screen emblem inside the `118×166` card.
+      - `init()` — lightweight boot init (load SPIFFS DB only; **lazy-build** LVGL screens on first `enter()` so boot stays fast and LVGL PSRAM stays low as more games are added).
+      - `enter()` / `exit()` — open the game's hub screen, and **pause all LVGL timers + call `knobby_leds_off()`** when exiting back to `open_welcome_game_screen()`.
+      - `owns_screen()`, `is_gameplay_screen()`, `on_gameplay_wake()`, `on_knob()`, `on_swipe()`, `on_back()`, `suppress_touch_click_sfx()`, `on_reset()`.
+   4. **Register one line** inside `game_registry_register_all()` in `knobby/src/core/game_registry.c`. The Home Screen carousel (`welcome.c`) automatically adds the card, pagination dot, accent glow, and dial scrolling.
+4. **Storage, Art, Timers & Simulator Conventions for Mods:**
+   - **Offline Persistence:** Store per-game save data in its own SPIFFS file (`/mod_<game>.dat`) via `knobby_spiffs_save_file()` / `knobby_spiffs_load_file()` (atomic `.tmp` rename + PSRAM-safe chunked bounce buffer; stubbed in-memory in `sim/sim_stubs.c`). Never touch MTG's `/profiles_db.bin`.
+   - **Local Offline Artwork:** Encode static game art as 8-bit paletted RGB565 C arrays (e.g., `scripts/gen_root_art.py`) and decode on-demand into a reusable `lv_mem_alloc()` (`LV_IMG_CF_TRUE_COLOR`) PSRAM buffer while applying `#if LV_COLOR_16_SWAP` byte-swapping so images render identically on ESP32-S3 (`SWAP=1`) and Simulator (`SWAP=0`).
+   - **Battery / Light-Sleep Safety:** Pause every mod `lv_timer_t` on `LV_EVENT_SCREEN_UNLOADED` and `exit()` so single-device ESP32-S3 light sleep is never kept awake when the game is inactive.
+   - **Dual-Board Hardware Safety:** Always use `knobby_haptics_play()`, `knobby_audio_play()`, and `knobby_leds_*()` (which safely no-op on K518 boards without LEDs/speaker).
+   - **Simulator Testing:** Add preview entry points under `#ifdef SIMULATOR` in `<game>_ui.c` and hook them into `sim/sim_main.c` (plus optional quick-jump in `sim/sim_web.c` & `sim/index.html`) to visually verify every screen before compiling ESP32-S3 firmware.
 
 ---
 
@@ -178,6 +219,9 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.59**:
+  - **Root Fixed 17+ Minimum Reach Regeneration (`knobby/src/mods/root/root_game.h/.c`, `root_ui.c`):** Fixed Root ADSET minimum Reach to `17+` across all player counts (`2P`–`6P`). `root_adset_deal_factions()` now evaluates `pool_min_valid_reach()` (always assuming ≥1 Militant pick due to A.8.2 Rule II locking the last Insurgent), silently regenerating any pool below `17` so only valid drafts are ever displayed to players (removing mid-draft Reach locks).
+  - **Modular Structure & Mods Guide (`PROJECT.md`):** Expanded Section 4.5 and Section 8 with full instructions on working with `knobby/src/core/` and `knobby/src/mods/<game>/` (isolation rules, 4-step mod creation recipe, SPIFFS/art/timer/simulator conventions).
 - **v0.58**:
   - **Root Official Reach & ADSET A.8.2 Tournament Rules (`knobby/src/mods/root/root_game.h/.c`, `root_ui.c`):** Added official Reach values for all 13 factions (`Marquise 10, Hundreds 9, Keepers 8, Duchy 8, Lilypad 7, Eyrie 7, Vagabond 5, Riverfolk 5, Knaves 4, Twilight 4, Alliance 3, Corvid 3, Lizard 2`) and official Viable Reach Sums (`2P: 17+, 3P: 18+, 4P: 21+, 5P: 25+, 6P: 28+`) enforced during both pool randomization and live draft locking (with live `REACH X/Y+` header and per-card Reach display). Implemented official ADSET `A.8.2` Rules I–IV: 2P deals Militants only, preserves exact dealt order so **only the last dealt card** locks if Insurgent until a Militant is drafted (`LOCKED (LAST CARD)`), deals 1 random face-up **Vagabond Character** (9 official characters), and deals 4 distinct random **Knaves of the Deepwood Captain** cards (non-overlapping with Vagabond).
   - **Root 3-Minute Turn Overtime Alert (`knobby/src/mods/root/root_ui.c`, `knobby/knobby_leds.h/.cpp`, `knobby/knobby_audio.h/.cpp`, `sim/`):** Once a player's turn exceeds 3 minutes (`> 180 s`), displays a bold pulsing red perimeter ring (`11px`) + red HUD/timer (`OVERTIME MM:SS`), illuminates all 13 K718 bezel LEDs bright red via `knobby_leds_set_all_rgb()`, triggers an initial `HAPTIC_LOW_CLOCK` cue, and plays a synthesized crisp 30 ms mechanical clock tick (`SFX_CLOCK_TICK`) every second until Pass Turn is pressed.
@@ -258,8 +302,9 @@ Before shipping any firmware or script change, verify:
 3. No ESP-NOW packet struct exceeds `250` bytes.
 4. `sizeof(db)` / SPIFFS binary layout in `profiles.c` is not broken without an explicit migration path.
 5. `google_sheets_sync.gs` has balanced braces/parentheses and preserves the existing `/exec` deployment contract.
-6. When firmware changes are finished:
+6. Keep game mods isolated under `knobby/src/mods/<game>/` (no cross-mod includes, separate `/mod_<game>.dat` SPIFFS storage, lazy-built UI in `enter()`, timers paused off-screen, relative `#include` paths).
+7. When firmware changes are finished:
    - Compile the project with `arduino-cli` using the custom-partition FQBN.
    - Export the compiled binary (`knobby.ino.bin`) under the name `rotary-life-counter.bin`.
    - Update `manifest.json` (`version`, `label`, `notes`, `bin_url`) to reflect the new release version.
-7. Update **Section 1** and **Section 6** of this `PROJECT.md` after every release.
+8. Update **Section 1** and **Section 6** of this `PROJECT.md` after every release.

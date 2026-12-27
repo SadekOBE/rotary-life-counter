@@ -8,8 +8,8 @@
 extern "C" {
 #endif
 
-#define KNOBBY_FW_VERSION_NUM 58
-#define KNOBBY_FW_VERSION     "v0.58"
+#define KNOBBY_FW_VERSION_NUM 59
+#define KNOBBY_FW_VERSION     "v0.59"
 
 /* Local HTTP push-OTA server (http://<IP>/) */
 bool knobby_ota_start(void);

@@ -1686,12 +1686,6 @@ static void refresh_adset_draft(void)
         lv_label_set_text(draft_overlay_lbl, "LOCKED (LAST CARD)\nDraft a Militant 1st");
         lv_obj_set_style_text_color(draft_overlay_lbl, lv_color_hex(ROOT_GOLD), 0);
         lv_obj_clear_flag(draft_overlay, LV_OBJ_FLAG_HIDDEN);
-    } else if (lock_reason == ROOT_LOCK_REACH) {
-        char obuf[56];
-        snprintf(obuf, sizeof(obuf), "LOCKED (REACH)\nNeed Total Reach %d+", target_reach);
-        lv_label_set_text(draft_overlay_lbl, obuf);
-        lv_obj_set_style_text_color(draft_overlay_lbl, lv_color_hex(0xFF9F0A), 0);
-        lv_obj_clear_flag(draft_overlay, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(draft_overlay, LV_OBJ_FLAG_HIDDEN);
     }
