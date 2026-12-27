@@ -91,8 +91,11 @@ static lv_obj_t *seats_list     = NULL;
 static lv_obj_t *seats_hint_lbl = NULL;
 
 /* ADSET Step D: Faction Draft */
+static lv_obj_t *draft_hdr_lbl      = NULL;
 static lv_obj_t *draft_picker_lbl   = NULL;
 static lv_obj_t *draft_art_img      = NULL;
+static lv_obj_t *draft_extra_pill   = NULL;
+static lv_obj_t *draft_extra_lbl    = NULL;
 static lv_obj_t *draft_name_lbl     = NULL;
 static lv_obj_t *draft_align_bar    = NULL;
 static lv_obj_t *draft_align_lbl    = NULL;
@@ -108,12 +111,13 @@ static lv_obj_t *ready_meta_lbl = NULL;
 static lv_obj_t *ready_list     = NULL;
 
 /* Active Gameplay */
-static lv_obj_t *play_bg_img     = NULL;
-static lv_obj_t *play_ring       = NULL;
-static lv_obj_t *play_timer_lbl  = NULL;
-static lv_obj_t *play_player_lbl = NULL;
+static lv_obj_t *play_bg_img      = NULL;
+static lv_obj_t *play_ring        = NULL;
+static lv_obj_t *play_top_hud     = NULL;
+static lv_obj_t *play_timer_lbl   = NULL;
+static lv_obj_t *play_player_lbl  = NULL;
 static lv_obj_t *play_faction_lbl = NULL;
-static lv_obj_t *play_pass_btn   = NULL;
+static lv_obj_t *play_pass_btn    = NULL;
 
 /* In-Match Menu */
 static lv_obj_t *menu_pause_lbl  = NULL;
@@ -275,6 +279,12 @@ static void root_play_timer_cb(lv_timer_t *t)
         return;
     }
     root_match_tick_sec();
+    if (root_match_is_turn_overtime()) {
+        if (root_match.turn_elapsed_sec == ROOT_TURN_OVERTIME_SEC + 1U) {
+            knobby_haptics_play(HAPTIC_LOW_CLOCK);
+        }
+        knobby_audio_play(SFX_CLOCK_TICK);
+    }
     refresh_play_screen(false);
 }
 
@@ -956,11 +966,11 @@ static void build_adset_draft_screen(void)
     root_scr_adset_draft = lv_obj_create(NULL);
     style_woodland_scr(root_scr_adset_draft);
 
-    lv_obj_t *hdr = lv_label_create(root_scr_adset_draft);
-    lv_label_set_text(hdr, "ADSET 4 / 4  •  DRAFT");
-    lv_obj_set_style_text_font(hdr, &lv_font_montserrat_12, 0);
-    lv_obj_set_style_text_color(hdr, lv_color_hex(ROOT_GOLD), 0);
-    lv_obj_align(hdr, LV_ALIGN_TOP_MID, 0, 16);
+    draft_hdr_lbl = lv_label_create(root_scr_adset_draft);
+    lv_label_set_text(draft_hdr_lbl, "REACH 0/21+  •  CARD 1/5");
+    lv_obj_set_style_text_font(draft_hdr_lbl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(draft_hdr_lbl, lv_color_hex(ROOT_GOLD), 0);
+    lv_obj_align(draft_hdr_lbl, LV_ALIGN_TOP_MID, 0, 16);
 
     /* Active reverse-order picker pill */
     lv_obj_t *picker_pill = lv_obj_create(root_scr_adset_draft);
@@ -1023,6 +1033,29 @@ static void build_adset_draft_screen(void)
     draft_art_img = lv_img_create(card);
     lv_obj_align(draft_art_img, LV_ALIGN_TOP_MID, 0, 2);
 
+    /* Optional top-of-card badge for A.8.2 Rule III (Vagabond Char) & Rule IV (Knaves 4 Captains) */
+    draft_extra_pill = lv_obj_create(card);
+    lv_obj_remove_style_all(draft_extra_pill);
+    lv_obj_set_size(draft_extra_pill, 224, LV_SIZE_CONTENT);
+    lv_obj_align(draft_extra_pill, LV_ALIGN_TOP_MID, 0, 4);
+    lv_obj_set_style_radius(draft_extra_pill, 6, 0);
+    lv_obj_set_style_bg_color(draft_extra_pill, lv_color_hex(0x1B140C), 0);
+    lv_obj_set_style_bg_opa(draft_extra_pill, LV_OPA_80, 0);
+    lv_obj_set_style_border_width(draft_extra_pill, 1, 0);
+    lv_obj_set_style_border_color(draft_extra_pill, lv_color_hex(ROOT_GOLD), 0);
+    lv_obj_set_style_pad_ver(draft_extra_pill, 2, 0);
+    lv_obj_set_style_pad_hor(draft_extra_pill, 5, 0);
+    lv_obj_add_flag(draft_extra_pill, LV_OBJ_FLAG_HIDDEN);
+
+    draft_extra_lbl = lv_label_create(draft_extra_pill);
+    lv_label_set_text(draft_extra_lbl, "");
+    lv_obj_set_style_text_font(draft_extra_lbl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(draft_extra_lbl, lv_color_hex(0xFFF3D6), 0);
+    lv_obj_set_style_text_align(draft_extra_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(draft_extra_lbl, 212);
+    lv_label_set_long_mode(draft_extra_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_center(draft_extra_lbl);
+
     /* Parchment name scroll banner */
     lv_obj_t *name_ribbon = lv_obj_create(card);
     lv_obj_remove_style_all(name_ribbon);
@@ -1040,10 +1073,10 @@ static void build_adset_draft_screen(void)
     lv_obj_set_style_text_color(draft_name_lbl, lv_color_hex(ROOT_RIBBON_TEXT), 0);
     lv_obj_center(draft_name_lbl);
 
-    /* Militant (Crimson) / Insurgent (Navy) banner underneath */
+    /* Militant (Crimson) / Insurgent (Navy) + Reach banner underneath */
     draft_align_bar = lv_obj_create(card);
     lv_obj_remove_style_all(draft_align_bar);
-    lv_obj_set_size(draft_align_bar, 166, 22);
+    lv_obj_set_size(draft_align_bar, 186, 22);
     lv_obj_align(draft_align_bar, LV_ALIGN_TOP_MID, 0, 141);
     lv_obj_set_style_radius(draft_align_bar, 4, 0);
     lv_obj_set_style_bg_color(draft_align_bar, lv_color_hex(ROOT_MILITANT_HEX), 0);
@@ -1052,7 +1085,7 @@ static void build_adset_draft_screen(void)
     lv_obj_set_style_border_color(draft_align_bar, lv_color_hex(0x2B1410), 0);
 
     draft_align_lbl = lv_label_create(draft_align_bar);
-    lv_label_set_text(draft_align_lbl, "Militant");
+    lv_label_set_text(draft_align_lbl, "Militant  •  Reach 10");
     lv_obj_set_style_text_font(draft_align_lbl, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(draft_align_lbl, lv_color_hex(0xFFF6E5), 0);
     lv_obj_center(draft_align_lbl);
@@ -1169,30 +1202,30 @@ static void build_play_screen(void)
     lv_obj_clear_flag(play_ring, LV_OBJ_FLAG_CLICKABLE);
 
     /* Top HUD glass card: Timer + Active Player Name + Faction Name */
-    lv_obj_t *top_hud = lv_obj_create(root_scr_play);
-    lv_obj_remove_style_all(top_hud);
-    lv_obj_set_size(top_hud, 196, 72);
-    lv_obj_align(top_hud, LV_ALIGN_TOP_MID, 0, 22);
-    lv_obj_set_style_radius(top_hud, 20, 0);
-    lv_obj_set_style_bg_color(top_hud, lv_color_hex(0x131D16), 0);
-    lv_obj_set_style_bg_opa(top_hud, LV_OPA_80, 0);
-    lv_obj_set_style_border_width(top_hud, 2, 0);
-    lv_obj_set_style_border_color(top_hud, lv_color_hex(ROOT_GOLD), 0);
-    lv_obj_clear_flag(top_hud, LV_OBJ_FLAG_CLICKABLE);
+    play_top_hud = lv_obj_create(root_scr_play);
+    lv_obj_remove_style_all(play_top_hud);
+    lv_obj_set_size(play_top_hud, 196, 72);
+    lv_obj_align(play_top_hud, LV_ALIGN_TOP_MID, 0, 22);
+    lv_obj_set_style_radius(play_top_hud, 20, 0);
+    lv_obj_set_style_bg_color(play_top_hud, lv_color_hex(0x131D16), 0);
+    lv_obj_set_style_bg_opa(play_top_hud, LV_OPA_80, 0);
+    lv_obj_set_style_border_width(play_top_hud, 2, 0);
+    lv_obj_set_style_border_color(play_top_hud, lv_color_hex(ROOT_GOLD), 0);
+    lv_obj_clear_flag(play_top_hud, LV_OBJ_FLAG_CLICKABLE);
 
-    play_timer_lbl = lv_label_create(top_hud);
+    play_timer_lbl = lv_label_create(play_top_hud);
     lv_label_set_text(play_timer_lbl, "RD 1  •  00:00  (00:00)");
     lv_obj_set_style_text_font(play_timer_lbl, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(play_timer_lbl, lv_color_hex(ROOT_GOLD), 0);
     lv_obj_align(play_timer_lbl, LV_ALIGN_TOP_MID, 0, 6);
 
-    play_player_lbl = lv_label_create(top_hud);
+    play_player_lbl = lv_label_create(play_top_hud);
     lv_label_set_text(play_player_lbl, "ALEX (1st)");
     lv_obj_set_style_text_font(play_player_lbl, &lv_font_montserrat_22, 0);
     lv_obj_set_style_text_color(play_player_lbl, lv_color_hex(ROOT_TEXT), 0);
     lv_obj_align(play_player_lbl, LV_ALIGN_CENTER, 0, 3);
 
-    play_faction_lbl = lv_label_create(top_hud);
+    play_faction_lbl = lv_label_create(play_top_hud);
     lv_label_set_text(play_faction_lbl, "Marquise de Cat");
     lv_obj_set_style_text_font(play_faction_lbl, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(play_faction_lbl, lv_color_hex(0xDFD5BE), 0);
@@ -1576,6 +1609,26 @@ static void refresh_adset_draft(void)
         return;
     }
 
+    int cidx = root_match.draft_cursor;
+    if (cidx < 0 || cidx >= root_match.pool_count) cidx = 0;
+    int fidx = root_match.pool_factions[cidx];
+    const root_faction_info_t *f = &root_factions[fidx];
+
+    int cur_reach    = root_adset_current_reach();
+    int target_reach = root_adset_target_reach();
+    bool is_last_card = (cidx == root_match.pool_count - 1);
+
+    if (draft_hdr_lbl != NULL) {
+        char hbuf[48];
+        if (is_last_card && !root_match.militant_drafted && !f->is_militant) {
+            snprintf(hbuf, sizeof(hbuf), "REACH %d/%d+  •  LAST CARD", cur_reach, target_reach);
+        } else {
+            snprintf(hbuf, sizeof(hbuf), "REACH %d/%d+  •  CARD %d/%d",
+                     cur_reach, target_reach, cidx + 1, root_match.pool_count);
+        }
+        lv_label_set_text(draft_hdr_lbl, hbuf);
+    }
+
     char pbuf[48];
     snprintf(pbuf, sizeof(pbuf), "PICK %d/%d: %s (%s)",
              root_match.draft_pick_step + 1,
@@ -1584,19 +1637,43 @@ static void refresh_adset_draft(void)
              root_ordinal(picker + 1));
     lv_label_set_text(draft_picker_lbl, pbuf);
 
-    int cidx = root_match.draft_cursor;
-    if (cidx < 0 || cidx >= root_match.pool_count) cidx = 0;
-    int fidx = root_match.pool_factions[cidx];
-    const root_faction_info_t *f = &root_factions[fidx];
-
     load_draft_art(fidx);
     lv_label_set_text(draft_name_lbl, f->name);
-    lv_label_set_text(draft_align_lbl, f->is_militant ? "Militant" : "Insurgent");
+
+    char abuf[32];
+    snprintf(abuf, sizeof(abuf), "%s  •  Reach %u",
+             f->is_militant ? "Militant" : "Insurgent", (unsigned)f->reach);
+    lv_label_set_text(draft_align_lbl, abuf);
     lv_obj_set_style_bg_color(draft_align_bar,
                               lv_color_hex(f->is_militant ? ROOT_MILITANT_HEX : ROOT_INSURGENT_HEX), 0);
 
+    /* A.8.2 Rule III (Vagabond character) & Rule IV (Knaves 4 Captains) */
+    if (draft_extra_pill != NULL && draft_extra_lbl != NULL) {
+        if (fidx == ROOT_FACTION_VAGABOND &&
+            root_match.vagabond_char_idx >= 0 &&
+            root_match.vagabond_char_idx < ROOT_VB_CHAR_COUNT) {
+            char ebuf[40];
+            snprintf(ebuf, sizeof(ebuf), "Character: %s",
+                     root_vb_chars[root_match.vagabond_char_idx]);
+            lv_label_set_text(draft_extra_lbl, ebuf);
+            lv_obj_clear_flag(draft_extra_pill, LV_OBJ_FLAG_HIDDEN);
+        } else if (fidx == ROOT_FACTION_KNAVES && root_match.knaves_captains[0] >= 0) {
+            char ebuf[96];
+            snprintf(ebuf, sizeof(ebuf), "Captains (pick 3): %s, %s, %s, %s",
+                     root_vb_chars[root_match.knaves_captains[0]],
+                     root_vb_chars[root_match.knaves_captains[1]],
+                     root_vb_chars[root_match.knaves_captains[2]],
+                     root_vb_chars[root_match.knaves_captains[3]]);
+            lv_label_set_text(draft_extra_lbl, ebuf);
+            lv_obj_clear_flag(draft_extra_pill, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(draft_extra_pill, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
     int taken_by = root_match.pool_picked_by[cidx];
-    bool locked  = root_adset_is_pool_locked(cidx);
+    root_lock_reason_t lock_reason = root_adset_lock_reason(cidx);
+    bool locked   = (lock_reason != ROOT_LOCK_NONE);
     bool can_pick = (taken_by < 0 && !locked);
 
     if (taken_by >= 0) {
@@ -1605,9 +1682,15 @@ static void refresh_adset_draft(void)
         lv_label_set_text(draft_overlay_lbl, obuf);
         lv_obj_set_style_text_color(draft_overlay_lbl, lv_color_hex(ROOT_MOSS), 0);
         lv_obj_clear_flag(draft_overlay, LV_OBJ_FLAG_HIDDEN);
-    } else if (locked) {
-        lv_label_set_text(draft_overlay_lbl, "LOCKED\nDraft a Militant 1st");
+    } else if (lock_reason == ROOT_LOCK_LAST_INSURGENT) {
+        lv_label_set_text(draft_overlay_lbl, "LOCKED (LAST CARD)\nDraft a Militant 1st");
         lv_obj_set_style_text_color(draft_overlay_lbl, lv_color_hex(ROOT_GOLD), 0);
+        lv_obj_clear_flag(draft_overlay, LV_OBJ_FLAG_HIDDEN);
+    } else if (lock_reason == ROOT_LOCK_REACH) {
+        char obuf[56];
+        snprintf(obuf, sizeof(obuf), "LOCKED (REACH)\nNeed Total Reach %d+", target_reach);
+        lv_label_set_text(draft_overlay_lbl, obuf);
+        lv_obj_set_style_text_color(draft_overlay_lbl, lv_color_hex(0xFF9F0A), 0);
         lv_obj_clear_flag(draft_overlay, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(draft_overlay, LV_OBJ_FLAG_HIDDEN);
@@ -1669,22 +1752,26 @@ static void open_adset_draft(void)
 
 static void refresh_ready_screen(void)
 {
-    char mbuf[56];
-    snprintf(mbuf, sizeof(mbuf), "%s  •  %s",
+    char mbuf[64];
+    snprintf(mbuf, sizeof(mbuf), "%s • %s • Reach %d/%d+",
              root_maps[root_match.map_idx].name,
-             root_decks[root_match.deck_idx].name);
+             root_decks[root_match.deck_idx].short_name,
+             root_adset_current_reach(),
+             root_adset_target_reach());
     lv_label_set_text(ready_meta_lbl, mbuf);
 
     lv_obj_clean(ready_list);
     int n = root_match.player_count;
+    bool knaves_drafted = false;
     for (int i = 0; i < n; i++) {
         int fidx = root_match.seat_factions[i];
         const root_faction_info_t *f = (fidx >= 0 && fidx < ROOT_FACTION_COUNT)
                                        ? &root_factions[fidx] : &root_factions[0];
+        if (fidx == ROOT_FACTION_KNAVES) knaves_drafted = true;
 
         lv_obj_t *row = lv_obj_create(ready_list);
         lv_obj_remove_style_all(row);
-        lv_obj_set_size(row, 258, (n <= 4) ? 36 : 28);
+        lv_obj_set_size(row, 258, (n <= 4) ? 34 : 28);
         lv_obj_set_style_radius(row, 10, 0);
         lv_obj_set_style_bg_color(row, lv_color_hex(ROOT_PANEL_TOP), 0);
         lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
@@ -1700,10 +1787,34 @@ static void refresh_ready_screen(void)
         lv_obj_align(left, LV_ALIGN_LEFT_MID, 10, 0);
 
         lv_obj_t *right = lv_label_create(row);
-        lv_label_set_text(right, f->short_name);
+        char rbuf[36];
+        if (fidx == ROOT_FACTION_VAGABOND &&
+            root_match.vagabond_char_idx >= 0 &&
+            root_match.vagabond_char_idx < ROOT_VB_CHAR_COUNT) {
+            snprintf(rbuf, sizeof(rbuf), "VB: %s", root_vb_chars[root_match.vagabond_char_idx]);
+        } else {
+            snprintf(rbuf, sizeof(rbuf), "%s (%u)", f->short_name, (unsigned)f->reach);
+        }
+        lv_label_set_text(right, rbuf);
         lv_obj_set_style_text_font(right, &lv_font_montserrat_12, 0);
         lv_obj_set_style_text_color(right, lv_color_hex(f->accent_hex), 0);
         lv_obj_align(right, LV_ALIGN_RIGHT_MID, -10, 0);
+    }
+
+    if (knaves_drafted && root_match.knaves_captains[0] >= 0) {
+        lv_obj_t *cap = lv_label_create(ready_list);
+        char cbuf[96];
+        snprintf(cbuf, sizeof(cbuf), "Knaves Captains (pick 3): %s, %s, %s, %s",
+                 root_vb_chars[root_match.knaves_captains[0]],
+                 root_vb_chars[root_match.knaves_captains[1]],
+                 root_vb_chars[root_match.knaves_captains[2]],
+                 root_vb_chars[root_match.knaves_captains[3]]);
+        lv_label_set_text(cap, cbuf);
+        lv_obj_set_style_text_font(cap, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_color(cap, lv_color_hex(ROOT_GOLD), 0);
+        lv_obj_set_style_text_align(cap, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_width(cap, 254);
+        lv_label_set_long_mode(cap, LV_LABEL_LONG_WRAP);
     }
 }
 
@@ -1720,10 +1831,29 @@ static void refresh_play_screen(bool reload_art)
     int fidx = root_match.seat_factions[seat];
     if (fidx < 0 || fidx >= ROOT_FACTION_COUNT) fidx = 0;
     const root_faction_info_t *f = &root_factions[fidx];
+    bool overtime = root_match_is_turn_overtime();
 
     if (reload_art) {
         load_play_art(fidx);
+    }
+
+    /* 3-minute overtime alert: bold red screen ring + all-13 red device LEDs */
+    if (overtime) {
+        uint32_t ring_red = ((root_match.turn_elapsed_sec & 1U) == 0U) ? 0xFF241A : 0xD41410;
+        lv_obj_set_style_border_width(play_ring, 11, 0);
+        lv_obj_set_style_border_color(play_ring, lv_color_hex(ring_red), 0);
+        if (play_top_hud != NULL) {
+            lv_obj_set_style_border_color(play_top_hud, lv_color_hex(0xFF3B30), 0);
+        }
+        lv_obj_set_style_text_color(play_timer_lbl, lv_color_hex(0xFF453A), 0);
+        knobby_leds_set_all_rgb(0xFF, 0x1A, 0x14);
+    } else {
+        lv_obj_set_style_border_width(play_ring, 7, 0);
         lv_obj_set_style_border_color(play_ring, lv_color_hex(f->accent_hex), 0);
+        if (play_top_hud != NULL) {
+            lv_obj_set_style_border_color(play_top_hud, lv_color_hex(ROOT_GOLD), 0);
+        }
+        lv_obj_set_style_text_color(play_timer_lbl, lv_color_hex(ROOT_GOLD), 0);
         knobby_leds_update_match(seat, -1, root_match.player_count, false, false, false, true);
     }
 
@@ -1732,6 +1862,8 @@ static void refresh_play_screen(bool reload_art)
     format_mmss(root_match.turn_elapsed_sec,  t_turn,  sizeof(t_turn));
     if (root_match.paused) {
         snprintf(tbuf, sizeof(tbuf), "RD %d  •  %s  PAUSED", root_match.round_number, t_match);
+    } else if (overtime) {
+        snprintf(tbuf, sizeof(tbuf), "OVERTIME %s  •  %s", t_turn, t_match);
     } else {
         snprintf(tbuf, sizeof(tbuf), "RD %d  •  %s  (%s)", root_match.round_number, t_match, t_turn);
     }
@@ -1740,7 +1872,16 @@ static void refresh_play_screen(bool reload_art)
     char pbuf[32];
     snprintf(pbuf, sizeof(pbuf), "%s (%s)", root_match.seat_names[seat], root_ordinal(seat + 1));
     lv_label_set_text(play_player_lbl, pbuf);
-    lv_label_set_text(play_faction_lbl, f->name);
+
+    if (fidx == ROOT_FACTION_VAGABOND &&
+        root_match.vagabond_char_idx >= 0 &&
+        root_match.vagabond_char_idx < ROOT_VB_CHAR_COUNT) {
+        char fbuf[40];
+        snprintf(fbuf, sizeof(fbuf), "Vagabond (%s)", root_vb_chars[root_match.vagabond_char_idx]);
+        lv_label_set_text(play_faction_lbl, fbuf);
+    } else {
+        lv_label_set_text(play_faction_lbl, f->name);
+    }
 }
 
 static void open_play_screen(void)
@@ -2106,17 +2247,38 @@ void root_ui_sim_open(int demo_screen)
         return;
     }
     if (demo_screen == 6) {
-        /* Force cursor onto a locked Insurgent faction to verify lock overlay */
-        for (int i = 0; i < root_match.pool_count; i++) {
-            if (root_adset_is_pool_locked(i)) {
-                root_match.draft_cursor = i;
+        /* Re-deal until last card is a locked Insurgent (A.8.2 Rule II) */
+        for (int tries = 0; tries < 40; tries++) {
+            int last = root_match.pool_count - 1;
+            if (root_adset_lock_reason(last) == ROOT_LOCK_LAST_INSURGENT) {
+                root_match.draft_cursor = last;
                 break;
             }
+            root_adset_deal_factions();
         }
         open_adset_draft();
         return;
     }
-    /* Complete draft cleanly for Ready / Play / Stats previews */
+    if (demo_screen == 11) {
+        /* Showcase A.8.2 Rule IV (Knaves of the Deepwood + 4 Captain cards) */
+        for (int tries = 0; tries < 80; tries++) {
+            int found = -1;
+            for (int i = 0; i < root_match.pool_count; i++) {
+                if (root_match.pool_factions[i] == ROOT_FACTION_KNAVES && root_adset_can_pick(i)) {
+                    found = i;
+                    break;
+                }
+            }
+            if (found >= 0) {
+                root_match.draft_cursor = found;
+                break;
+            }
+            root_adset_deal_factions();
+        }
+        open_adset_draft();
+        return;
+    }
+    /* Complete draft cleanly for Ready / Play / Overtime / Stats previews */
     while (!root_adset_draft_complete()) {
         for (int i = 0; i < root_match.pool_count; i++) {
             if (root_adset_can_pick(i)) {
@@ -2128,8 +2290,8 @@ void root_ui_sim_open(int demo_screen)
     if (demo_screen == 7) { open_ready_screen(); return; }
     root_match_start();
     root_match.match_elapsed_sec = 765;
-    root_match.turn_elapsed_sec  = 42;
-    if (demo_screen == 8) { open_play_screen(); return; }
+    root_match.turn_elapsed_sec  = (demo_screen == 10) ? 195U : 42U;
+    if (demo_screen == 8 || demo_screen == 10) { open_play_screen(); return; }
     char sbanner[48];
     snprintf(sbanner, sizeof(sbanner), LV_SYMBOL_OK " %s (3rd) Won!", root_match.seat_names[2]);
     root_db_record_match(2);

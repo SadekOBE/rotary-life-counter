@@ -93,6 +93,18 @@ void knobby_leds_off(void)
     leds_push_rgb(black, led_num);
 }
 
+void knobby_leds_set_all_rgb(uint8_t r, uint8_t g, uint8_t b)
+{
+    if (!led_ready || led_num <= 0) return;
+    uint8_t rgb[KNOBBY_LED_MAX_COUNT][3];
+    for (int i = 0; i < led_num; i++) {
+        rgb[i][0] = r;
+        rgb[i][1] = g;
+        rgb[i][2] = b;
+    }
+    leds_push_rgb(rgb, led_num);
+}
+
 void knobby_leds_update_match(int active_player,
                               int local_seat,
                               int player_count,

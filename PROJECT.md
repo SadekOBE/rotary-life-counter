@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.57** (`KNOBBY_FW_VERSION_NUM 57`, `KNOBBY_FW_VERSION "v0.57"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.58** (`KNOBBY_FW_VERSION_NUM 58`, `KNOBBY_FW_VERSION "v0.58"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -178,6 +178,9 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.58**:
+  - **Root Official Reach & ADSET A.8.2 Tournament Rules (`knobby/src/mods/root/root_game.h/.c`, `root_ui.c`):** Added official Reach values for all 13 factions (`Marquise 10, Hundreds 9, Keepers 8, Duchy 8, Lilypad 7, Eyrie 7, Vagabond 5, Riverfolk 5, Knaves 4, Twilight 4, Alliance 3, Corvid 3, Lizard 2`) and official Viable Reach Sums (`2P: 17+, 3P: 18+, 4P: 21+, 5P: 25+, 6P: 28+`) enforced during both pool randomization and live draft locking (with live `REACH X/Y+` header and per-card Reach display). Implemented official ADSET `A.8.2` Rules I–IV: 2P deals Militants only, preserves exact dealt order so **only the last dealt card** locks if Insurgent until a Militant is drafted (`LOCKED (LAST CARD)`), deals 1 random face-up **Vagabond Character** (9 official characters), and deals 4 distinct random **Knaves of the Deepwood Captain** cards (non-overlapping with Vagabond).
+  - **Root 3-Minute Turn Overtime Alert (`knobby/src/mods/root/root_ui.c`, `knobby/knobby_leds.h/.cpp`, `knobby/knobby_audio.h/.cpp`, `sim/`):** Once a player's turn exceeds 3 minutes (`> 180 s`), displays a bold pulsing red perimeter ring (`11px`) + red HUD/timer (`OVERTIME MM:SS`), illuminates all 13 K718 bezel LEDs bright red via `knobby_leds_set_all_rgb()`, triggers an initial `HAPTIC_LOW_CLOCK` cue, and plays a synthesized crisp 30 ms mechanical clock tick (`SFX_CLOCK_TICK`) every second until Pass Turn is pressed.
 - **v0.57**:
   - **Root Board Game Mod (`knobby/src/mods/root/`, `scripts/gen_root_art.py`, `knobby/src/core/game_registry.h/.c`, `knobby/knobby_scryfall.h/.cpp`, `sim/`):** Added **Root** (`GAME_ID_ROOT = 2`) as the first isolated game mod on the dial-scrollable Home Screen carousel (`MAGIC` ↔ `ROOT`), functioning **100% offline**:
     - **Local Offline Faction Artwork (`root_art.c/.h`):** Embedded all **13 Root factions** (6 Militant: Marquise de Cat, Eyrie Dynasties, Underground Duchy, Lord of the Hundreds, Keepers in Iron, Lilypad Diaspora; 7 Insurgent: Woodland Alliance, Vagabond, The Lizard Cult, Riverfolk Company, Corvid Conspiracy, Twilight Council, Knaves of the Deepwood) as `160×108` 8-bit paletted RGB565 C arrays decoded on-demand into PSRAM (`LV_COLOR_16_SWAP`-safe on both ESP32-S3 and simulator).

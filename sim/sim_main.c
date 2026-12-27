@@ -253,31 +253,35 @@ static void nav_root_seats(void)        { root_ui_sim_open(4); }
 static void nav_root_draft(void)        { root_ui_sim_open(5); }
 static void nav_root_draft_locked(void) { root_ui_sim_open(6); }
 static void nav_root_ready(void)        { root_ui_sim_open(7); }
-static void nav_root_play(void)         { root_ui_sim_open(8); }
-static void nav_root_stats(void)        { root_ui_sim_open(9); }
+static void nav_root_play(void)          { root_ui_sim_open(8); }
+static void nav_root_play_overtime(void) { root_ui_sim_open(10); }
+static void nav_root_draft_knaves(void)  { root_ui_sim_open(11); }
+static void nav_root_stats(void)         { root_ui_sim_open(9); }
 
 static const screen_entry_t all_screens[] = {
-    {"main",              nav_main},
-    {"1p",                nav_1p},
-    {"2p",                nav_2p},
-    {"3p",                nav_3p},
-    {"4p",                nav_4p},
-    {"5p",                nav_5p},
-    {"6p",                nav_6p},
-    {"welcome-game",      nav_welcome_game},
-    {"welcome-mode",      nav_welcome_mode},
-    {"welcome-join",      nav_welcome_join},
-    {"root-carousel",     nav_root_carousel},
-    {"root-hub",          nav_root_hub},
-    {"root-players",      nav_root_players},
-    {"root-map",          nav_root_map},
-    {"root-deck",         nav_root_deck},
-    {"root-seats",        nav_root_seats},
-    {"root-draft",        nav_root_draft},
-    {"root-draft-locked", nav_root_draft_locked},
-    {"root-ready",        nav_root_ready},
-    {"root-play",         nav_root_play},
-    {"root-stats",        nav_root_stats},
+    {"main",               nav_main},
+    {"1p",                 nav_1p},
+    {"2p",                 nav_2p},
+    {"3p",                 nav_3p},
+    {"4p",                 nav_4p},
+    {"5p",                 nav_5p},
+    {"6p",                 nav_6p},
+    {"welcome-game",       nav_welcome_game},
+    {"welcome-mode",       nav_welcome_mode},
+    {"welcome-join",       nav_welcome_join},
+    {"root-carousel",      nav_root_carousel},
+    {"root-hub",           nav_root_hub},
+    {"root-players",       nav_root_players},
+    {"root-map",           nav_root_map},
+    {"root-deck",          nav_root_deck},
+    {"root-seats",         nav_root_seats},
+    {"root-draft",         nav_root_draft},
+    {"root-draft-locked",  nav_root_draft_locked},
+    {"root-draft-knaves",  nav_root_draft_knaves},
+    {"root-ready",         nav_root_ready},
+    {"root-play",          nav_root_play},
+    {"root-play-overtime", nav_root_play_overtime},
+    {"root-stats",         nav_root_stats},
     {"match-setup",       nav_match_setup},
     {"table-setup",       nav_table_setup},
     {"phone-join",        nav_phone_join},

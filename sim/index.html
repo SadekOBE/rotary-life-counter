@@ -639,6 +639,9 @@
             tone(300, 0, 0.14, 'sawtooth', 180);
             tone(180, 0.14, 0.26, 'sawtooth', 75);
             break;
+          case 5: /* SFX_CLOCK_TICK */
+            tone(1760, 0, 0.028, 'triangle', 1100);
+            break;
           default:
             tone(660, 0, 0.06, 'sine');
         }

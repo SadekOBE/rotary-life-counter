@@ -1,6 +1,6 @@
 {
-  "version": 57,
-  "label": "v0.57",
-  "notes": "Add Root board game mod (dial-scrollable Home Screen game carousel, offline saved player roster, full ADSET Steps A-D: random Map, Deck, clockwise Seat/Turn Order, and Militant-locked reverse-order Faction Draft across all 13 factions with locally stored offline artwork, active gameplay screen with faction art background, timer, and Pass Turn, plus player wins & turn-order win rate tracking)",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.57/rotary-life-counter.bin"
+  "version": 58,
+  "label": "v0.58",
+  "notes": "Upgrade Root ADSET with official Reach randomization & draft enforcement (17+/18+/21+/25+/28+), official A.8.2 tournament rules (2P Militants only, Lock Last Insurgent, Vagabond Character card, Knaves 4 Captain cards), and 3-minute turn overtime alert (red display ring, all-13 red device LEDs, and 1 Hz mechanical clock ticking sound)",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.58/rotary-life-counter.bin"
 }

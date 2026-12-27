@@ -12,15 +12,20 @@
 #include "knobby_audio.h"
 #include "knobby_sfx_data.h"
 
+#include <math.h>
+
 #define AUDIO_SR            44100
 #define AUDIO_CHUNK_SRC     128
 #define AUDIO_CHUNK_FRM     (AUDIO_CHUNK_SRC * 2) /* 256 stereo frames @ 44.1 kHz */
 #define MENU_SFX_MIN_GAP_MS 45UL
+#define SFX_CLOCK_TICK_LEN  662U                  /* ~30 ms @ 22.05 kHz */
+
+static int16_t sfx_clock_tick_pcm[SFX_CLOCK_TICK_LEN];
 
 typedef struct {
     const int16_t *samples;
     size_t         len;
-    uint8_t        priority; /* 1=menu, 2=gameplay, 3=death */
+    uint8_t        priority; /* 1=menu/tick, 2=gameplay, 3=death */
 } sfx_clip_t;
 
 static const sfx_clip_t sfx_clips[] = {
@@ -29,9 +34,11 @@ static const sfx_clip_t sfx_clips[] = {
     /* 2: SFX_MENU_NAV     */ { sfx_menu_nav_pcm,     SFX_MENU_NAV_PCM_LEN,     1 },
     /* 3: SFX_LIFE_GAIN    */ { sfx_life_gain_pcm,    SFX_LIFE_GAIN_PCM_LEN,    2 },
     /* 4: SFX_PLAYER_DEATH */ { sfx_player_death_pcm, SFX_PLAYER_DEATH_PCM_LEN, 3 },
+    /* 5: SFX_CLOCK_TICK   */ { sfx_clock_tick_pcm,   SFX_CLOCK_TICK_LEN,       1 },
 };
 static_assert(SFX_TURN_PASS == 0 && SFX_DAMAGE == 1 && SFX_MENU_NAV == 2 &&
-              SFX_LIFE_GAIN == 3 && SFX_PLAYER_DEATH == 4, "sfx_clips index mismatch");
+              SFX_LIFE_GAIN == 3 && SFX_PLAYER_DEATH == 4 && SFX_CLOCK_TICK == 5,
+              "sfx_clips index mismatch");
 
 static const int SFX_CLIP_COUNT = (int)(sizeof(sfx_clips) / sizeof(sfx_clips[0]));
 
@@ -218,6 +225,19 @@ void knobby_audio_init(void)
 
     if (board == NULL || board->i2s_bck < 0 || board->i2s_ws < 0 || board->i2s_dout < 0) {
         return;
+    }
+
+    /* Synthesize crisp 30 ms mechanical clock tick (22.05 kHz mono) */
+    for (size_t i = 0; i < SFX_CLOCK_TICK_LEN; i++) {
+        float t = (float)i / 22050.0f;
+        float env = expf(-t * 170.0f);
+        if (i < 16U) env *= (float)i / 16.0f; /* pop-free 0.7 ms attack */
+        float wave = 0.65f * sinf(6.2831853f * 1760.0f * t) +
+                     0.35f * sinf(6.2831853f * 3520.0f * t);
+        int32_t sample = (int32_t)(wave * env * 24000.0f);
+        if (sample > 32767) sample = 32767;
+        if (sample < -32768) sample = -32768;
+        sfx_clock_tick_pcm[i] = (int16_t)sample;
     }
 
     mute_pin = board->i2s_mute;

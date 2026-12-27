@@ -14,6 +14,7 @@ typedef enum {
     SFX_MENU_NAV     = 2,  /* 1BItemMenuItng.wav — dial scroll / menu item press */
     SFX_LIFE_GAIN    = 3,  /* 02WhiteMagic.wav   — player gains life during their turn */
     SFX_PLAYER_DEATH = 4,  /* CDKefkaLaugh.wav   — player dies in a match */
+    SFX_CLOCK_TICK   = 5,  /* Synthesized crisp 1 Hz overtime clock tick */
 } knobby_sfx_t;
 
 void knobby_audio_init(void);

@@ -638,6 +638,16 @@ void knobby_leds_update_match(int active_player,
     }
 }
 
+void knobby_leds_set_all_rgb(uint8_t r, uint8_t g, uint8_t b)
+{
+    if (sim_led_count <= 0) return;
+    for (int i = 0; i < sim_led_count; i++) {
+        sim_led_rgb[i][0] = r;
+        sim_led_rgb[i][1] = g;
+        sim_led_rgb[i][2] = b;
+    }
+}
+
 /* ---- K718 PCM5100A I2S Speaker Audio Simulation (safe no-op on K518) ---- */
 
 static bool sim_audio_ready = false;
@@ -653,6 +663,7 @@ const char *sim_audio_sfx_name(int sfx)
     case SFX_MENU_NAV:     return "SFX_MENU_NAV";
     case SFX_LIFE_GAIN:    return "SFX_LIFE_GAIN";
     case SFX_PLAYER_DEATH: return "SFX_PLAYER_DEATH";
+    case SFX_CLOCK_TICK:   return "SFX_CLOCK_TICK";
     default:               return "SFX_UNKNOWN";
     }
 }

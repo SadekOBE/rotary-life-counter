@@ -23,26 +23,40 @@ const root_map_info_t root_maps[ROOT_MAP_COUNT] = {
 };
 
 const root_deck_info_t root_decks[ROOT_DECK_COUNT] = {
-    { "Base Deck",             "BASE",   "Original woodland cards",   0xD4A359 },
-    { "Exiles & Partisans",    "E & P",  "Tactical faction powers",   0x4EA8DE },
-    { "Squires & Disciples",   "S & D",  "Homeland expansion deck",   0x62B87A },
+    { "Base Deck",             "BASE",   "Original woodland cards",      0xD4A359 },
+    { "Exiles & Partisans",    "E & P",  "Tournament standard deck",     0x4EA8DE },
+    { "Squires & Disciples",   "S & D",  "Homeland expansion deck",      0x62B87A },
 };
 
-/* Exact 13 factions matching photo-1.jpg and root_art.c indices (0..12) */
+/* Official 13 factions with exact Reach values from Reach Values table
+   and art_idx 0..12 matching root_art.c. */
 const root_faction_info_t root_factions[ROOT_FACTION_COUNT] = {
-    { "Marquise de Cat",        "Marquise",   true,   0, 0xD96B27 },
-    { "Eyrie Dynasties",        "Eyrie",      true,   1, 0x2E6BB0 },
-    { "Woodland Alliance",      "Alliance",   false,  2, 0x4F9B3B },
-    { "Vagabond",               "Vagabond",   false,  3, 0x7D8590 },
-    { "The Lizard Cult",        "Lizards",    false,  4, 0x99BA2E },
-    { "Riverfolk Company",      "Riverfolk",  false,  5, 0x36A8B8 },
-    { "Underground Duchy",      "Duchy",      true,   6, 0xC78A52 },
-    { "Corvid Conspiracy",      "Corvids",    false,  7, 0x7B4EA3 },
-    { "Lord of the Hundreds",   "Hundreds",   true,   8, 0xC93232 },
-    { "Keepers in Iron",        "Keepers",    true,   9, 0x8A9AA8 },
-    { "Lilypad Diaspora",       "Lilypad",    true,  10, 0x3AA675 },
-    { "Twilight Council",       "Twilight",   false, 11, 0xC2882A },
-    { "Knaves of the Deepwood", "Knaves",     false, 12, 0x5C7868 },
+    { "Marquise de Cat",        "Marquise",   true,  10,  0, 0xD96B27 },
+    { "Eyrie Dynasties",        "Eyrie",      true,   7,  1, 0x2E6BB0 },
+    { "Woodland Alliance",      "Alliance",   false,  3,  2, 0x4F9B3B },
+    { "Vagabond",               "Vagabond",   false,  5,  3, 0x7D8590 },
+    { "The Lizard Cult",        "Lizards",    false,  2,  4, 0x99BA2E },
+    { "Riverfolk Company",      "Riverfolk",  false,  5,  5, 0x36A8B8 },
+    { "Underground Duchy",      "Duchy",      true,   8,  6, 0xC78A52 },
+    { "Corvid Conspiracy",      "Corvids",    false,  3,  7, 0x7B4EA3 },
+    { "Lord of the Hundreds",   "Hundreds",   true,   9,  8, 0xC93232 },
+    { "Keepers in Iron",        "Keepers",    true,   8,  9, 0x8A9AA8 },
+    { "Lilypad Diaspora",       "Lilypad",    true,   7, 10, 0x3AA675 },
+    { "Twilight Council",       "Twilight",   false,  4, 11, 0xC2882A },
+    { "Knaves of the Deepwood", "Knaves",     false,  4, 12, 0x5C7868 },
+};
+
+/* Official 9 Vagabond / Knaves Captain character cards */
+const char *const root_vb_chars[ROOT_VB_CHAR_COUNT] = {
+    "Thief",
+    "Tinker",
+    "Ranger",
+    "Vagrant",
+    "Arbiter",
+    "Scoundrel",
+    "Adventurer",
+    "Ronin",
+    "Harrier",
 };
 
 root_db_t    root_db;
@@ -59,6 +73,29 @@ static int root_rand_range(int max_exclusive)
 {
     if (max_exclusive <= 1) return 0;
     return (int)(root_rand_u32() % (uint32_t)max_exclusive);
+}
+
+static void shuffle_ints(int *arr, int n)
+{
+    for (int i = n - 1; i > 0; i--) {
+        int j = root_rand_range(i + 1);
+        int tmp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = tmp;
+    }
+}
+
+static void sort_desc(int *arr, int n)
+{
+    for (int i = 0; i < n - 1; i++) {
+        for (int j = i + 1; j < n; j++) {
+            if (arr[j] > arr[i]) {
+                int tmp = arr[i];
+                arr[i] = arr[j];
+                arr[j] = tmp;
+            }
+        }
+    }
 }
 
 static bool str_eq_ci(const char *a, const char *b)
@@ -98,6 +135,36 @@ const char *root_ordinal(int pos_1based)
     }
 }
 
+/* Official Viable Reach Sums: 2P=17+, 3P=18+, 4P=21+, 5P=25+, 6P=28+ */
+int root_min_reach(int player_count)
+{
+    switch (player_count) {
+    case 2:  return 17;
+    case 3:  return 18;
+    case 4:  return 21;
+    case 5:  return 25;
+    case 6:  return 28;
+    default: return 21;
+    }
+}
+
+int root_adset_target_reach(void)
+{
+    return root_min_reach(root_match.player_count);
+}
+
+int root_adset_current_reach(void)
+{
+    int sum = 0;
+    for (int s = 0; s < root_match.player_count; s++) {
+        int fidx = root_match.seat_factions[s];
+        if (fidx >= 0 && fidx < ROOT_FACTION_COUNT) {
+            sum += root_factions[fidx].reach;
+        }
+    }
+    return sum;
+}
+
 /* ---------- Persistence & Saved Players ---------- */
 
 void root_db_save(void)
@@ -113,6 +180,8 @@ void root_db_init(void)
     memset(&root_match, 0, sizeof(root_match));
     for (int i = 0; i < ROOT_MAX_PLAYERS; i++) root_match.seat_factions[i] = -1;
     for (int i = 0; i < ROOT_MAX_POOL; i++)    root_match.pool_picked_by[i] = -1;
+    root_match.vagabond_char_idx = -1;
+    for (int i = 0; i < ROOT_KNAVES_CAPTAINS; i++) root_match.knaves_captains[i] = -1;
 
     if (knobby_spiffs_load_file(ROOT_DB_PATH, &root_db, sizeof(root_db)) &&
         root_db.magic == ROOT_DB_MAGIC &&
@@ -137,7 +206,6 @@ void root_db_init(void)
     }
 
 #ifdef SIMULATOR
-    /* Provide quick sample players in the simulator so ADSET can be tested immediately */
     if (root_db.saved_count == 0) {
         root_db_add_player("Alex");
         root_db_add_player("Sara");
@@ -180,7 +248,6 @@ int root_db_add_player(const char *name)
 bool root_db_remove_player(int idx)
 {
     if (idx < 0 || idx >= root_db.saved_count) return false;
-    /* Also remove from active pre-ADSET roster if present */
     int rpos = root_roster_find(root_db.players[idx].name);
     if (rpos >= 0) {
         for (int j = rpos; j < root_match.roster_count - 1; j++) {
@@ -205,7 +272,6 @@ void root_db_record_match(int winner_seat)
     root_match.winner_recorded = true;
     root_db.total_matches++;
 
-    /* Update per-player games/wins and per-turn-order games/wins */
     for (int s = 0; s < root_match.player_count; s++) {
         int pid = root_db_add_player(root_match.seat_names[s]);
         if (pid >= 0) {
@@ -220,7 +286,6 @@ void root_db_record_match(int winner_seat)
         }
     }
 
-    /* Prepend newest match to history (index 0 = most recent) */
     int keep = root_db.history_count;
     if (keep >= ROOT_MAX_HISTORY) keep = ROOT_MAX_HISTORY - 1;
     for (int i = keep; i > 0; i--) {
@@ -293,7 +358,7 @@ bool root_roster_toggle(const char *name)
     return root_roster_add(name);
 }
 
-/* ---------- ADSET Steps A, B, C, D ---------- */
+/* ---------- Official ADSET A.8.2 + Reach Logic ---------- */
 
 void root_adset_begin(void)
 {
@@ -346,22 +411,148 @@ void root_adset_roll_seats(void)
     int n = root_match.player_count;
     if (n < ROOT_MIN_PLAYERS) return;
 
-    /* Copy roster then Fisher-Yates shuffle into random clockwise seat order */
     int perm[ROOT_MAX_PLAYERS];
     for (int i = 0; i < n; i++) perm[i] = i;
-    for (int i = n - 1; i > 0; i--) {
-        int j = root_rand_range(i + 1);
-        int tmp = perm[i];
-        perm[i] = perm[j];
-        perm[j] = tmp;
-    }
+    shuffle_ints(perm, n);
 
-    /* Randomly pick which clockwise seat starts first, then rotate so seat[0] is 1st */
+    /* Randomly choose starting seat & preserve clockwise order around table */
     int start_offset = root_rand_range(n);
     for (int i = 0; i < n; i++) {
         int src = perm[(start_offset + i) % n];
         snprintf(root_match.seat_names[i], ROOT_NAME_LEN, "%s", root_match.roster_names[src]);
         root_match.seat_factions[i] = -1;
+    }
+}
+
+/* Check whether choosing `cand_idx` still allows remaining picks to achieve
+   at least `target_reach` while honoring A.8.2 Rule II (Lock Last Insurgent). */
+static bool can_reach_target_after_pick(int cand_idx)
+{
+    int target = root_adset_target_reach();
+    int cur_reach = root_adset_current_reach();
+    int cand_f = root_match.pool_factions[cand_idx];
+    int new_reach = cur_reach + root_factions[cand_f].reach;
+    int rem_picks = (root_match.player_count - 1) - root_match.draft_pick_step;
+    if (rem_picks <= 0) {
+        return new_reach >= target;
+    }
+
+    bool new_mil = root_match.militant_drafted || root_factions[cand_f].is_militant;
+    int last_idx = root_match.pool_count - 1;
+    bool last_is_locked_insurgent =
+        (!new_mil &&
+         last_idx != cand_idx &&
+         root_match.pool_picked_by[last_idx] < 0 &&
+         !root_factions[root_match.pool_factions[last_idx]].is_militant);
+
+    /* Case 1: Pick top `rem_picks` from all remaining cards (excluding locked last card if still locked) */
+    int avail[ROOT_MAX_POOL];
+    int avail_n = 0;
+    for (int i = 0; i < root_match.pool_count; i++) {
+        if (i == cand_idx || root_match.pool_picked_by[i] >= 0) continue;
+        if (last_is_locked_insurgent && i == last_idx) continue;
+        avail[avail_n++] = root_factions[root_match.pool_factions[i]].reach;
+    }
+    if (avail_n >= rem_picks) {
+        sort_desc(avail, avail_n);
+        int best = new_reach;
+        for (int i = 0; i < rem_picks; i++) best += avail[i];
+        if (best >= target) return true;
+    }
+
+    /* Case 2: If last card is currently a locked Insurgent and rem_picks >= 2,
+       we could unlock it by picking any remaining Militant first, then taking last card */
+    if (last_is_locked_insurgent && rem_picks >= 2) {
+        int best_mil_idx = -1;
+        int best_mil_reach = -1;
+        for (int i = 0; i < root_match.pool_count; i++) {
+            if (i == cand_idx || i == last_idx || root_match.pool_picked_by[i] >= 0) continue;
+            int fi = root_match.pool_factions[i];
+            if (root_factions[fi].is_militant && root_factions[fi].reach > best_mil_reach) {
+                best_mil_reach = root_factions[fi].reach;
+                best_mil_idx = i;
+            }
+        }
+        if (best_mil_idx >= 0) {
+            int other[ROOT_MAX_POOL];
+            int other_n = 0;
+            for (int i = 0; i < root_match.pool_count; i++) {
+                if (i == cand_idx || i == best_mil_idx || root_match.pool_picked_by[i] >= 0) continue;
+                other[other_n++] = root_factions[root_match.pool_factions[i]].reach;
+            }
+            if (other_n >= rem_picks - 1) {
+                sort_desc(other, other_n);
+                int best = new_reach + best_mil_reach;
+                for (int i = 0; i < rem_picks - 1; i++) best += other[i];
+                if (best >= target) return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+root_lock_reason_t root_adset_lock_reason(int pool_idx)
+{
+    if (pool_idx < 0 || pool_idx >= root_match.pool_count) return ROOT_LOCK_LAST_INSURGENT;
+    if (root_match.pool_picked_by[pool_idx] >= 0) return ROOT_LOCK_NONE;
+
+    int fidx = root_match.pool_factions[pool_idx];
+    if (fidx < 0 || fidx >= ROOT_FACTION_COUNT) return ROOT_LOCK_LAST_INSURGENT;
+
+    /* Official A.8.2 Rule II: If the LAST faction setup card dealt out is an
+       Insurgent, it is locked until at least one Militant faction is chosen. */
+    if (pool_idx == root_match.pool_count - 1 &&
+        !root_match.militant_drafted &&
+        !root_factions[fidx].is_militant) {
+        return ROOT_LOCK_LAST_INSURGENT;
+    }
+
+    /* Official Viable Reach Sum guard (17+/18+/21+/25+/28+) */
+    if (!can_reach_target_after_pick(pool_idx)) {
+        return ROOT_LOCK_REACH;
+    }
+
+    return ROOT_LOCK_NONE;
+}
+
+bool root_adset_is_pool_locked(int pool_idx)
+{
+    return root_adset_lock_reason(pool_idx) != ROOT_LOCK_NONE;
+}
+
+bool root_adset_can_pick(int pool_idx)
+{
+    if (pool_idx < 0 || pool_idx >= root_match.pool_count) return false;
+    if (root_match.pool_picked_by[pool_idx] >= 0) return false;
+    return root_adset_lock_reason(pool_idx) == ROOT_LOCK_NONE;
+}
+
+/* Deal non-overlapping Vagabond character (Rule III) & Knaves 4 Captains (Rule IV) */
+static void deal_special_character_cards(void)
+{
+    root_match.vagabond_char_idx = -1;
+    for (int i = 0; i < ROOT_KNAVES_CAPTAINS; i++) root_match.knaves_captains[i] = -1;
+
+    bool has_vb     = false;
+    bool has_knaves = false;
+    for (int i = 0; i < root_match.pool_count; i++) {
+        if (root_match.pool_factions[i] == ROOT_FACTION_VAGABOND) has_vb = true;
+        if (root_match.pool_factions[i] == ROOT_FACTION_KNAVES)   has_knaves = true;
+    }
+
+    int deck[ROOT_VB_CHAR_COUNT];
+    for (int i = 0; i < ROOT_VB_CHAR_COUNT; i++) deck[i] = i;
+    shuffle_ints(deck, ROOT_VB_CHAR_COUNT);
+
+    int pos = 0;
+    if (has_vb && pos < ROOT_VB_CHAR_COUNT) {
+        root_match.vagabond_char_idx = deck[pos++];
+    }
+    if (has_knaves) {
+        for (int c = 0; c < ROOT_KNAVES_CAPTAINS && pos < ROOT_VB_CHAR_COUNT; c++) {
+            root_match.knaves_captains[c] = deck[pos++];
+        }
     }
 }
 
@@ -374,56 +565,65 @@ void root_adset_deal_factions(void)
     int pool_n = n + 1;
     if (pool_n > ROOT_MAX_POOL) pool_n = ROOT_MAX_POOL;
 
-    /* 1. Guarantee at least one Militant faction */
     int militants[ROOT_FACTION_COUNT];
     int m_count = 0;
     for (int i = 0; i < ROOT_FACTION_COUNT; i++) {
-        if (root_factions[i].is_militant) {
-            militants[m_count++] = i;
+        if (root_factions[i].is_militant) militants[m_count++] = i;
+    }
+
+    /* Repeatedly deal per A.8.2 until the pool satisfies Viable Reach Sums
+       (2P: 17+, 3P: 18+, 4P: 21+, 5P: 25+, 6P: 28+). */
+    for (int attempt = 0; attempt < 200; attempt++) {
+        root_match.pool_count       = pool_n;
+        root_match.militant_drafted = false;
+        root_match.draft_pick_step  = 0;
+        for (int i = 0; i < ROOT_MAX_POOL; i++)    root_match.pool_picked_by[i] = -1;
+        for (int i = 0; i < ROOT_MAX_PLAYERS; i++) root_match.seat_factions[i]  = -1;
+
+        if (n == 2) {
+            /* A.8.2 Rule I: Two Players — remove all Insurgent cards before dealing */
+            int m_deck[ROOT_FACTION_COUNT];
+            memcpy(m_deck, militants, (size_t)m_count * sizeof(int));
+            shuffle_ints(m_deck, m_count);
+            for (int i = 0; i < pool_n; i++) {
+                root_match.pool_factions[i] = m_deck[i];
+            }
+        } else {
+            /* A.8.2 Step 2:
+               1) Shuffle Militant cards and deal 1 Militant into slot 0.
+               2) Shuffle remaining Militants + all Insurgents and deal `n` more
+                  cards in exact dealt order (slot `pool_n - 1` is last dealt!). */
+            int first_m = militants[root_rand_range(m_count)];
+            int rest[ROOT_FACTION_COUNT];
+            int r_count = 0;
+            for (int i = 0; i < ROOT_FACTION_COUNT; i++) {
+                if (i != first_m) rest[r_count++] = i;
+            }
+            shuffle_ints(rest, r_count);
+
+            root_match.pool_factions[0] = first_m;
+            for (int i = 1; i < pool_n; i++) {
+                root_match.pool_factions[i] = rest[i - 1];
+            }
         }
-    }
-    int guaranteed_m = militants[root_rand_range(m_count)];
 
-    /* 2. Build remaining deck (12 factions) and Fisher-Yates shuffle */
-    int rest[ROOT_FACTION_COUNT];
-    int r_count = 0;
-    for (int i = 0; i < ROOT_FACTION_COUNT; i++) {
-        if (i != guaranteed_m) {
-            rest[r_count++] = i;
+        /* Verify pool has at least one valid pick that leads to Viable Reach Sum */
+        bool viable = false;
+        for (int i = 0; i < pool_n; i++) {
+            if (root_adset_can_pick(i)) {
+                viable = true;
+                break;
+            }
         }
-    }
-    for (int i = r_count - 1; i > 0; i--) {
-        int j = root_rand_range(i + 1);
-        int tmp = rest[i];
-        rest[i] = rest[j];
-        rest[j] = tmp;
+        if (viable) break;
     }
 
-    /* 3. Assemble players + 1 factions and shuffle display order */
-    root_match.pool_count = pool_n;
-    root_match.pool_factions[0] = guaranteed_m;
-    for (int i = 1; i < pool_n; i++) {
-        root_match.pool_factions[i] = rest[i - 1];
-    }
-    for (int i = pool_n - 1; i > 0; i--) {
-        int j = root_rand_range(i + 1);
-        int tmp = root_match.pool_factions[i];
-        root_match.pool_factions[i] = root_match.pool_factions[j];
-        root_match.pool_factions[j] = tmp;
-    }
+    /* Deal Vagabond character card (Rule III) & Knaves 4 Captain cards (Rule IV) */
+    deal_special_character_cards();
 
-    for (int i = 0; i < ROOT_MAX_POOL; i++) {
-        root_match.pool_picked_by[i] = -1;
-    }
-    for (int i = 0; i < ROOT_MAX_PLAYERS; i++) {
-        root_match.seat_factions[i] = -1;
-    }
-    root_match.militant_drafted = false;
-    root_match.draft_pick_step  = 0;
-
-    /* Focus the first selectable (Militant) faction */
+    /* Start cursor on the first selectable card */
     root_match.draft_cursor = 0;
-    for (int i = 0; i < pool_n; i++) {
+    for (int i = 0; i < root_match.pool_count; i++) {
         if (root_adset_can_pick(i)) {
             root_match.draft_cursor = i;
             break;
@@ -434,28 +634,8 @@ void root_adset_deal_factions(void)
 int root_adset_current_picker_seat(void)
 {
     if (root_match.draft_pick_step >= root_match.player_count) return -1;
-    /* Reverse starting order: last player in turn order picks first */
+    /* Reverse turn order: last player in turn order picks first */
     return root_match.player_count - 1 - root_match.draft_pick_step;
-}
-
-bool root_adset_is_pool_locked(int pool_idx)
-{
-    if (pool_idx < 0 || pool_idx >= root_match.pool_count) return true;
-    int fidx = root_match.pool_factions[pool_idx];
-    if (fidx < 0 || fidx >= ROOT_FACTION_COUNT) return true;
-    /* Lock Insurgent factions until at least one Militant faction has been drafted */
-    if (!root_match.militant_drafted && !root_factions[fidx].is_militant) {
-        return true;
-    }
-    return false;
-}
-
-bool root_adset_can_pick(int pool_idx)
-{
-    if (pool_idx < 0 || pool_idx >= root_match.pool_count) return false;
-    if (root_match.pool_picked_by[pool_idx] >= 0) return false;
-    if (root_adset_is_pool_locked(pool_idx)) return false;
-    return true;
 }
 
 bool root_adset_draft_complete(void)
@@ -478,7 +658,6 @@ bool root_adset_pick_faction(int pool_idx)
     root_match.draft_pick_step++;
 
     if (!root_adset_draft_complete()) {
-        /* Advance cursor to the next available selectable faction */
         for (int off = 1; off <= root_match.pool_count; off++) {
             int cand = (pool_idx + off) % root_match.pool_count;
             if (root_adset_can_pick(cand)) {
@@ -531,6 +710,11 @@ void root_match_tick_sec(void)
     if (!root_match.active || root_match.paused) return;
     root_match.match_elapsed_sec++;
     root_match.turn_elapsed_sec++;
+}
+
+bool root_match_is_turn_overtime(void)
+{
+    return root_match.active && (root_match.turn_elapsed_sec > ROOT_TURN_OVERTIME_SEC);
 }
 
 void root_match_end(void)
