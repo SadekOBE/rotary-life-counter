@@ -12,6 +12,7 @@
 #include "ui_1p.h"
 #include "ui_mp.h"
 #include "welcome.h"
+#include "game_registry.h"
 #include "settings.h"
 #include "profiles.h"
 #include "net_sync.h"
@@ -442,6 +443,14 @@ void web_jump_screen(int screen_id)
         rebuild_multiplayer_layout(5);
         back_to_main();
         break;
+    case 11: {
+        const game_mod_t *rm = game_registry_find_by_id(GAME_ID_ROOT);
+        if (rm != NULL && rm->enter != NULL) {
+            game_registry_set_active(rm);
+            rm->enter();
+        }
+        break;
+    }
     default:
         break;
     }

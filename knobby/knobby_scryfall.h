@@ -42,6 +42,8 @@ bool knobby_spiffs_save_db(const void *data, size_t len);
 bool knobby_spiffs_load_db(void *data, size_t len);
 bool knobby_spiffs_save_wifi(const void *data, size_t len);
 bool knobby_spiffs_load_wifi(void *data, size_t len);
+bool knobby_spiffs_save_file(const char *path, const void *data, size_t len);
+bool knobby_spiffs_load_file(const char *path, void *data, size_t len);
 
 void knobby_scryfall_fetch_art_esp(int seat, const char *card_name, const char *explicit_url);
 void knobby_scryfall_search_esp(int seat, const char *query, int max_results);

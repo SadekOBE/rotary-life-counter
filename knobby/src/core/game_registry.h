@@ -14,6 +14,7 @@ extern "C" {
 typedef enum {
     GAME_ID_NONE = 0,
     GAME_ID_MTG  = 1,
+    GAME_ID_ROOT = 2,
     /* Future game mods: assign the next unused integer ID here. */
 } game_mod_id_t;
 

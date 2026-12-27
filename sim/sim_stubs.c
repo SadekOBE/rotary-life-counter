@@ -786,3 +786,53 @@ const char *knobby_ota_get_board_name(void)
 {
     return (board != NULL && board->name != NULL) ? board->name : "ESP32-S3";
 }
+
+/* ---- Generic in-memory SPIFFS file stubs for game mods ---- */
+
+#define SIM_SPIFFS_MAX_FILES 8
+
+typedef struct {
+    char     path[48];
+    uint8_t *data;
+    size_t   len;
+} sim_spiffs_file_t;
+
+static sim_spiffs_file_t sim_spiffs_files[SIM_SPIFFS_MAX_FILES];
+static int sim_spiffs_count = 0;
+
+bool knobby_spiffs_save_file(const char *path, const void *data, size_t len)
+{
+    if (!path || !data || len == 0) return false;
+    for (int i = 0; i < sim_spiffs_count; i++) {
+        if (strcmp(sim_spiffs_files[i].path, path) == 0) {
+            uint8_t *buf = (uint8_t *)realloc(sim_spiffs_files[i].data, len);
+            if (!buf) return false;
+            memcpy(buf, data, len);
+            sim_spiffs_files[i].data = buf;
+            sim_spiffs_files[i].len  = len;
+            return true;
+        }
+    }
+    if (sim_spiffs_count >= SIM_SPIFFS_MAX_FILES) return false;
+    uint8_t *buf = (uint8_t *)malloc(len);
+    if (!buf) return false;
+    memcpy(buf, data, len);
+    sim_spiffs_file_t *slot = &sim_spiffs_files[sim_spiffs_count++];
+    snprintf(slot->path, sizeof(slot->path), "%s", path);
+    slot->data = buf;
+    slot->len  = len;
+    return true;
+}
+
+bool knobby_spiffs_load_file(const char *path, void *data, size_t len)
+{
+    if (!path || !data || len == 0) return false;
+    for (int i = 0; i < sim_spiffs_count; i++) {
+        if (strcmp(sim_spiffs_files[i].path, path) == 0) {
+            if (sim_spiffs_files[i].len != len) return false;
+            memcpy(data, sim_spiffs_files[i].data, len);
+            return true;
+        }
+    }
+    return false;
+}

@@ -1057,6 +1057,63 @@ bool knobby_spiffs_load_wifi(void *data, size_t len)
     return got == len;
 }
 
+bool knobby_spiffs_save_file(const char *path, const void *data, size_t len)
+{
+    if (!spiffs_ready || path == NULL || path[0] != '/' || data == NULL || len == 0) return false;
+    char tmp_path[64];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
+    File f = SPIFFS.open(tmp_path, FILE_WRITE);
+    if (!f) return false;
+    const uint8_t *src_bytes = (const uint8_t *)data;
+    uint8_t bounce[1024];
+    size_t off = 0;
+    while (off < len) {
+        size_t n = len - off;
+        if (n > sizeof(bounce)) n = sizeof(bounce);
+        memcpy(bounce, src_bytes + off, n);
+        size_t w = f.write(bounce, n);
+        if (w != n) {
+            f.close();
+            SPIFFS.remove(tmp_path);
+            return false;
+        }
+        off += n;
+        vTaskDelay(1);
+    }
+    f.flush();
+    f.close();
+    if (SPIFFS.exists(path)) {
+        SPIFFS.remove(path);
+    }
+    if (!SPIFFS.rename(tmp_path, path)) {
+        SPIFFS.remove(tmp_path);
+        return false;
+    }
+    return true;
+}
+
+bool knobby_spiffs_load_file(const char *path, void *data, size_t len)
+{
+    if (!spiffs_ready || path == NULL || path[0] != '/' || data == NULL || len == 0) return false;
+    if (!SPIFFS.exists(path)) return false;
+    File f = SPIFFS.open(path, FILE_READ);
+    if (!f) return false;
+    uint8_t *dst_bytes = (uint8_t *)data;
+    uint8_t bounce[1024];
+    size_t off = 0;
+    while (off < len) {
+        size_t n = len - off;
+        if (n > sizeof(bounce)) n = sizeof(bounce);
+        size_t r = f.read(bounce, n);
+        if (r == 0) break;
+        memcpy(dst_bytes + off, bounce, r);
+        off += r;
+        if (r < n) break;
+    }
+    f.close();
+    return off == len;
+}
+
 typedef struct {
     bool queued;
     char card_name[COMMANDER_NAME_LEN];

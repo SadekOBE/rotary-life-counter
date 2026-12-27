@@ -1,6 +1,6 @@
 {
-  "version": 56,
-  "label": "v0.56",
-  "notes": "Fix freeze/delayed sporadic input when rotating the dial or plugged into USB after boot sync (capped vTaskDelay in knobby.ino else-branch to 4ms during active knob/touch, 12ms during audio/USB/bridge, and 45ms fallback instead of blocking for 15-60s on paused/scaled LVGL idle timers; capped light-sleep timer wakeup to 60s)",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.56/rotary-life-counter.bin"
+  "version": 57,
+  "label": "v0.57",
+  "notes": "Add Root board game mod (dial-scrollable Home Screen game carousel, offline saved player roster, full ADSET Steps A-D: random Map, Deck, clockwise Seat/Turn Order, and Militant-locked reverse-order Faction Draft across all 13 factions with locally stored offline artwork, active gameplay screen with faction art background, timer, and Pass Turn, plus player wins & turn-order win rate tracking)",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.57/rotary-life-counter.bin"
 }

@@ -20,8 +20,10 @@
 #include "rename.h"
 #include "mana.h"
 #include "welcome.h"
+#include "game_registry.h"
 #include "profiles.h"
 #include "net_sync.h"
+#include "../knobby/src/mods/root/root_ui.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -242,47 +244,70 @@ static void nav_phone_join(void) {
     open_phone_join_screen(screen_table_setup);
 }
 
+static void nav_root_carousel(void)     { open_welcome_game_screen(); welcome_carousel_step(+1); }
+static void nav_root_hub(void)          { root_ui_sim_open(0); }
+static void nav_root_players(void)      { root_ui_sim_open(1); }
+static void nav_root_map(void)          { root_ui_sim_open(2); }
+static void nav_root_deck(void)         { root_ui_sim_open(3); }
+static void nav_root_seats(void)        { root_ui_sim_open(4); }
+static void nav_root_draft(void)        { root_ui_sim_open(5); }
+static void nav_root_draft_locked(void) { root_ui_sim_open(6); }
+static void nav_root_ready(void)        { root_ui_sim_open(7); }
+static void nav_root_play(void)         { root_ui_sim_open(8); }
+static void nav_root_stats(void)        { root_ui_sim_open(9); }
+
 static const screen_entry_t all_screens[] = {
-    {"main",          nav_main},
-    {"1p",            nav_1p},
-    {"2p",            nav_2p},
-    {"3p",            nav_3p},
-    {"4p",            nav_4p},
-    {"5p",            nav_5p},
-    {"6p",            nav_6p},
-    {"welcome-game",  nav_welcome_game},
-    {"welcome-mode",  nav_welcome_mode},
-    {"welcome-join",  nav_welcome_join},
-    {"match-setup",   nav_match_setup},
-    {"table-setup",   nav_table_setup},
-    {"phone-join",    nav_phone_join},
-    {"profiles",      nav_profiles},
-    {"stats",         nav_stats},
-    {"intro",         nav_intro},
-    {"menu",          nav_menu},
-    {"tools",         nav_tools},
-    {"settings-menu", nav_settings_menu},
-    {"brightness",    nav_brightness},
-    {"volume",        nav_volume},
-    {"battery",       nav_battery},
-    {"sleep-charge",  nav_sleep_charge},
-    {"ota",           nav_ota},
-    {"rotate",        nav_rotate},
-    {"table-sync",    nav_table_sync},
-    {"dice",          nav_dice},
-    {"damage-log",    nav_damage_log},
-    {"game-mode",     nav_game_mode},
-    {"custom-life",   nav_custom_life},
-    {"select",        nav_select},
-    {"damage",        nav_damage},
-    {"player-menu",   nav_player_menu},
-    {"rename",        nav_rename},
-    {"all-damage",    nav_all_damage},
-    {"counters-menu", nav_counters_menu},
-    {"counter-edit",  nav_counter_edit},
-    {"color-menu",    nav_color_menu},
-    {"color-picker",  nav_color_picker},
-    {"mana",          nav_mana},
+    {"main",              nav_main},
+    {"1p",                nav_1p},
+    {"2p",                nav_2p},
+    {"3p",                nav_3p},
+    {"4p",                nav_4p},
+    {"5p",                nav_5p},
+    {"6p",                nav_6p},
+    {"welcome-game",      nav_welcome_game},
+    {"welcome-mode",      nav_welcome_mode},
+    {"welcome-join",      nav_welcome_join},
+    {"root-carousel",     nav_root_carousel},
+    {"root-hub",          nav_root_hub},
+    {"root-players",      nav_root_players},
+    {"root-map",          nav_root_map},
+    {"root-deck",         nav_root_deck},
+    {"root-seats",        nav_root_seats},
+    {"root-draft",        nav_root_draft},
+    {"root-draft-locked", nav_root_draft_locked},
+    {"root-ready",        nav_root_ready},
+    {"root-play",         nav_root_play},
+    {"root-stats",        nav_root_stats},
+    {"match-setup",       nav_match_setup},
+    {"table-setup",       nav_table_setup},
+    {"phone-join",        nav_phone_join},
+    {"profiles",          nav_profiles},
+    {"stats",             nav_stats},
+    {"intro",             nav_intro},
+    {"menu",              nav_menu},
+    {"tools",             nav_tools},
+    {"settings-menu",     nav_settings_menu},
+    {"brightness",        nav_brightness},
+    {"volume",            nav_volume},
+    {"battery",           nav_battery},
+    {"sleep-charge",      nav_sleep_charge},
+    {"ota",               nav_ota},
+    {"rotate",            nav_rotate},
+    {"table-sync",        nav_table_sync},
+    {"dice",              nav_dice},
+    {"damage-log",        nav_damage_log},
+    {"game-mode",         nav_game_mode},
+    {"custom-life",       nav_custom_life},
+    {"select",            nav_select},
+    {"damage",            nav_damage},
+    {"player-menu",       nav_player_menu},
+    {"rename",            nav_rename},
+    {"all-damage",        nav_all_damage},
+    {"counters-menu",     nav_counters_menu},
+    {"counter-edit",      nav_counter_edit},
+    {"color-menu",        nav_color_menu},
+    {"color-picker",      nav_color_picker},
+    {"mana",              nav_mana},
     {NULL, NULL}
 };
 

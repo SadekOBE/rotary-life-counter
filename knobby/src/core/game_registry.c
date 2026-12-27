@@ -1,5 +1,6 @@
 #include "game_registry.h"
 #include "../mods/mtg/mtg_mod.h"
+#include "../mods/root/root_mod.h"
 
 static const game_mod_t *registered_mods[GAME_MOD_MAX];
 static int               registered_count = 0;
@@ -29,6 +30,7 @@ void game_registry_register_all(void)
     /* Register installed game mods in Home Screen carousel order.
        To add a new game, create knobby/src/mods/<game>/ and register it here. */
     game_registry_register(mtg_mod_get());
+    game_registry_register(root_mod_get());
 }
 
 void game_registry_init_all(void)
