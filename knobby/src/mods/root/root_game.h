@@ -17,12 +17,13 @@ extern "C" {
 #define ROOT_NAME_LEN           16
 #define ROOT_MAP_COUNT          6
 #define ROOT_DECK_COUNT         3
-#define ROOT_FACTION_COUNT      ROOT_ART_COUNT /* 13 factions */
+#define ROOT_FACTION_COUNT      14             /* 13 factions + 2nd Vagabond setup card */
 #define ROOT_VB_CHAR_COUNT      9              /* Official Vagabond / Captain characters */
 #define ROOT_KNAVES_CAPTAINS    4              /* A.8.2 IV: deal 4 Captains (choose 3) */
 
 #define ROOT_FACTION_VAGABOND   3
 #define ROOT_FACTION_KNAVES     12
+#define ROOT_FACTION_VAGABOND_2 13
 
 #define ROOT_TURN_OVERTIME_SEC  180U           /* 3-minute turn overtime threshold */
 #define ROOT_MIN_REACH_FIXED    17             /* Fixed minimum Reach regardless of player count */
@@ -112,8 +113,10 @@ typedef struct {
     int  draft_pick_step;               /* 0..player_count-1 */
     int  draft_cursor;                  /* 0..pool_count-1 */
 
-    /* A.8.2 III & IV: Dealt Vagabond character & Knaves 4 Captain cards */
+    /* A.8.2 III & IV: Dealt Vagabond characters (distinct for 2 Vagabonds) & Knaves 4 Captains */
     int  vagabond_char_idx;             /* 0..ROOT_VB_CHAR_COUNT-1, or -1 */
+    int  vagabond2_char_idx;            /* 0..ROOT_VB_CHAR_COUNT-1, or -1 (never equals vagabond_char_idx) */
+    int  vagabond_first_pool;           /* pool_idx of first drafted Vagabond (5 Reach), or -1 */
     int  knaves_captains[ROOT_KNAVES_CAPTAINS]; /* 4 distinct char indices, or -1 */
 
     /* Live match state */
@@ -150,6 +153,9 @@ bool root_roster_toggle(const char *name);
 bool root_roster_add(const char *name);
 
 /* Official Reach & ADSET A.8.2 Logic */
+bool root_faction_is_vagabond(int fidx);
+int  root_adset_vagabond_char(int fidx);
+int  root_adset_pool_card_reach(int pool_idx);
 int  root_min_reach(int player_count);
 int  root_adset_current_reach(void);
 int  root_adset_target_reach(void);

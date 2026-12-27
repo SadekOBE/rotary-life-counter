@@ -1641,20 +1641,19 @@ static void refresh_adset_draft(void)
     lv_label_set_text(draft_name_lbl, f->name);
 
     char abuf[32];
-    snprintf(abuf, sizeof(abuf), "%s  •  Reach %u",
-             f->is_militant ? "Militant" : "Insurgent", (unsigned)f->reach);
+    snprintf(abuf, sizeof(abuf), "%s  •  Reach %d",
+             f->is_militant ? "Militant" : "Insurgent",
+             root_adset_pool_card_reach(cidx));
     lv_label_set_text(draft_align_lbl, abuf);
     lv_obj_set_style_bg_color(draft_align_bar,
                               lv_color_hex(f->is_militant ? ROOT_MILITANT_HEX : ROOT_INSURGENT_HEX), 0);
 
-    /* A.8.2 Rule III (Vagabond character) & Rule IV (Knaves 4 Captains) */
+    /* A.8.2 Rule III (distinct Vagabond characters) & Rule IV (Knaves 4 Captains) */
     if (draft_extra_pill != NULL && draft_extra_lbl != NULL) {
-        if (fidx == ROOT_FACTION_VAGABOND &&
-            root_match.vagabond_char_idx >= 0 &&
-            root_match.vagabond_char_idx < ROOT_VB_CHAR_COUNT) {
+        int vb_ch = root_adset_vagabond_char(fidx);
+        if (root_faction_is_vagabond(fidx) && vb_ch >= 0 && vb_ch < ROOT_VB_CHAR_COUNT) {
             char ebuf[40];
-            snprintf(ebuf, sizeof(ebuf), "Character: %s",
-                     root_vb_chars[root_match.vagabond_char_idx]);
+            snprintf(ebuf, sizeof(ebuf), "Character: %s", root_vb_chars[vb_ch]);
             lv_label_set_text(draft_extra_lbl, ebuf);
             lv_obj_clear_flag(draft_extra_pill, LV_OBJ_FLAG_HIDDEN);
         } else if (fidx == ROOT_FACTION_KNAVES && root_match.knaves_captains[0] >= 0) {
@@ -1757,6 +1756,7 @@ static void refresh_ready_screen(void)
     lv_obj_clean(ready_list);
     int n = root_match.player_count;
     bool knaves_drafted = false;
+    int  vb_seen = 0;
     for (int i = 0; i < n; i++) {
         int fidx = root_match.seat_factions[i];
         const root_faction_info_t *f = (fidx >= 0 && fidx < ROOT_FACTION_COUNT)
@@ -1782,10 +1782,15 @@ static void refresh_ready_screen(void)
 
         lv_obj_t *right = lv_label_create(row);
         char rbuf[36];
-        if (fidx == ROOT_FACTION_VAGABOND &&
-            root_match.vagabond_char_idx >= 0 &&
-            root_match.vagabond_char_idx < ROOT_VB_CHAR_COUNT) {
-            snprintf(rbuf, sizeof(rbuf), "VB: %s", root_vb_chars[root_match.vagabond_char_idx]);
+        int vb_ch = root_adset_vagabond_char(fidx);
+        if (root_faction_is_vagabond(fidx)) {
+            vb_seen++;
+            int vb_r = (vb_seen == 1) ? 5 : 2;
+            if (vb_ch >= 0 && vb_ch < ROOT_VB_CHAR_COUNT) {
+                snprintf(rbuf, sizeof(rbuf), "VB: %s (%d)", root_vb_chars[vb_ch], vb_r);
+            } else {
+                snprintf(rbuf, sizeof(rbuf), "Vagabond (%d)", vb_r);
+            }
         } else {
             snprintf(rbuf, sizeof(rbuf), "%s (%u)", f->short_name, (unsigned)f->reach);
         }
@@ -1867,11 +1872,10 @@ static void refresh_play_screen(bool reload_art)
     snprintf(pbuf, sizeof(pbuf), "%s (%s)", root_match.seat_names[seat], root_ordinal(seat + 1));
     lv_label_set_text(play_player_lbl, pbuf);
 
-    if (fidx == ROOT_FACTION_VAGABOND &&
-        root_match.vagabond_char_idx >= 0 &&
-        root_match.vagabond_char_idx < ROOT_VB_CHAR_COUNT) {
+    int vb_ch = root_adset_vagabond_char(fidx);
+    if (root_faction_is_vagabond(fidx) && vb_ch >= 0 && vb_ch < ROOT_VB_CHAR_COUNT) {
         char fbuf[40];
-        snprintf(fbuf, sizeof(fbuf), "Vagabond (%s)", root_vb_chars[root_match.vagabond_char_idx]);
+        snprintf(fbuf, sizeof(fbuf), "Vagabond (%s)", root_vb_chars[vb_ch]);
         lv_label_set_text(play_faction_lbl, fbuf);
     } else {
         lv_label_set_text(play_faction_lbl, f->name);

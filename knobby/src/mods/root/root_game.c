@@ -44,6 +44,7 @@ const root_faction_info_t root_factions[ROOT_FACTION_COUNT] = {
     { "Lilypad Diaspora",       "Lilypad",    true,   7, 10, 0x3AA675 },
     { "Twilight Council",       "Twilight",   false,  4, 11, 0xC2882A },
     { "Knaves of the Deepwood", "Knaves",     false,  4, 12, 0x5C7868 },
+    { "Vagabond",               "Vagabond",   false,  2,  3, 0x9099A4 },
 };
 
 /* Official 9 Vagabond / Knaves Captain character cards */
@@ -122,6 +123,33 @@ const char *root_ordinal(int pos_1based)
     }
 }
 
+bool root_faction_is_vagabond(int fidx)
+{
+    return fidx == ROOT_FACTION_VAGABOND || fidx == ROOT_FACTION_VAGABOND_2;
+}
+
+int root_adset_vagabond_char(int fidx)
+{
+    if (fidx == ROOT_FACTION_VAGABOND)   return root_match.vagabond_char_idx;
+    if (fidx == ROOT_FACTION_VAGABOND_2) return root_match.vagabond2_char_idx;
+    return -1;
+}
+
+int root_adset_pool_card_reach(int pool_idx)
+{
+    if (pool_idx < 0 || pool_idx >= root_match.pool_count) return 0;
+    int fidx = root_match.pool_factions[pool_idx];
+    if (fidx < 0 || fidx >= ROOT_FACTION_COUNT) return 0;
+    if (!root_faction_is_vagabond(fidx)) {
+        return root_factions[fidx].reach;
+    }
+    /* First Vagabond in a match is 5 Reach; second Vagabond is 2 Reach */
+    if (root_match.vagabond_first_pool < 0) {
+        return 5;
+    }
+    return (pool_idx == root_match.vagabond_first_pool) ? 5 : 2;
+}
+
 /* Fixed minimum Reach of 17 regardless of player count */
 int root_min_reach(int player_count)
 {
@@ -137,9 +165,14 @@ int root_adset_target_reach(void)
 int root_adset_current_reach(void)
 {
     int sum = 0;
+    int vb_count = 0;
     for (int s = 0; s < root_match.player_count; s++) {
         int fidx = root_match.seat_factions[s];
-        if (fidx >= 0 && fidx < ROOT_FACTION_COUNT) {
+        if (fidx < 0 || fidx >= ROOT_FACTION_COUNT) continue;
+        if (root_faction_is_vagabond(fidx)) {
+            vb_count++;
+            sum += (vb_count == 1) ? 5 : 2;
+        } else {
             sum += root_factions[fidx].reach;
         }
     }
@@ -161,7 +194,9 @@ void root_db_init(void)
     memset(&root_match, 0, sizeof(root_match));
     for (int i = 0; i < ROOT_MAX_PLAYERS; i++) root_match.seat_factions[i] = -1;
     for (int i = 0; i < ROOT_MAX_POOL; i++)    root_match.pool_picked_by[i] = -1;
-    root_match.vagabond_char_idx = -1;
+    root_match.vagabond_char_idx   = -1;
+    root_match.vagabond2_char_idx  = -1;
+    root_match.vagabond_first_pool = -1;
     for (int i = 0; i < ROOT_KNAVES_CAPTAINS; i++) root_match.knaves_captains[i] = -1;
 
     if (knobby_spiffs_load_file(ROOT_DB_PATH, &root_db, sizeof(root_db)) &&
@@ -408,26 +443,38 @@ void root_adset_roll_seats(void)
 /* Computes the minimum possible total Reach of any valid completed draft
    (player_count picks out of pool_count = player_count + 1) that includes
    at least one Militant faction (guaranteed by A.8.2 Rule II locking the
-   last Insurgent until a Militant is drafted). */
+   last Insurgent until a Militant is drafted).
+   Handles 2 Vagabonds accurately: 1st Vagabond in a subset = 5 Reach, 2nd = 2 Reach. */
 static int pool_min_valid_reach(void)
 {
     int pool_n = root_match.pool_count;
-    int total_reach = 0;
     int total_militants = 0;
     for (int i = 0; i < pool_n; i++) {
-        int fi = root_match.pool_factions[i];
-        total_reach += root_factions[fi].reach;
-        if (root_factions[fi].is_militant) total_militants++;
+        if (root_factions[root_match.pool_factions[i]].is_militant) {
+            total_militants++;
+        }
     }
     if (total_militants <= 0) return 0;
 
     int min_reach = 9999;
     for (int skip = 0; skip < pool_n; skip++) {
-        int fi = root_match.pool_factions[skip];
+        int skip_f = root_match.pool_factions[skip];
         /* Skipping this card is only valid if at least 1 Militant remains picked */
-        int rem_mil = total_militants - (root_factions[fi].is_militant ? 1 : 0);
+        int rem_mil = total_militants - (root_factions[skip_f].is_militant ? 1 : 0);
         if (rem_mil < 1) continue;
-        int draft_reach = total_reach - root_factions[fi].reach;
+
+        int draft_reach = 0;
+        int vb_seen = 0;
+        for (int i = 0; i < pool_n; i++) {
+            if (i == skip) continue;
+            int fi = root_match.pool_factions[i];
+            if (root_faction_is_vagabond(fi)) {
+                vb_seen++;
+                draft_reach += (vb_seen == 1) ? 5 : 2;
+            } else {
+                draft_reach += root_factions[fi].reach;
+            }
+        }
         if (draft_reach < min_reach) {
             min_reach = draft_reach;
         }
@@ -466,17 +513,21 @@ bool root_adset_can_pick(int pool_idx)
     return root_adset_lock_reason(pool_idx) == ROOT_LOCK_NONE;
 }
 
-/* Deal non-overlapping Vagabond character (Rule III) & Knaves 4 Captains (Rule IV) */
+/* Deal distinct Vagabond character(s) (Rule III — 2 Vagabonds cannot share the
+   same character) or Knaves 4 Captains (Rule IV). */
 static void deal_special_character_cards(void)
 {
-    root_match.vagabond_char_idx = -1;
+    root_match.vagabond_char_idx  = -1;
+    root_match.vagabond2_char_idx = -1;
     for (int i = 0; i < ROOT_KNAVES_CAPTAINS; i++) root_match.knaves_captains[i] = -1;
 
-    bool has_vb     = false;
+    bool has_vb1    = false;
+    bool has_vb2    = false;
     bool has_knaves = false;
     for (int i = 0; i < root_match.pool_count; i++) {
-        if (root_match.pool_factions[i] == ROOT_FACTION_VAGABOND) has_vb = true;
-        if (root_match.pool_factions[i] == ROOT_FACTION_KNAVES)   has_knaves = true;
+        if (root_match.pool_factions[i] == ROOT_FACTION_VAGABOND)   has_vb1    = true;
+        if (root_match.pool_factions[i] == ROOT_FACTION_VAGABOND_2) has_vb2    = true;
+        if (root_match.pool_factions[i] == ROOT_FACTION_KNAVES)     has_knaves = true;
     }
 
     int deck[ROOT_VB_CHAR_COUNT];
@@ -484,8 +535,11 @@ static void deal_special_character_cards(void)
     shuffle_ints(deck, ROOT_VB_CHAR_COUNT);
 
     int pos = 0;
-    if (has_vb && pos < ROOT_VB_CHAR_COUNT) {
+    if (has_vb1 && pos < ROOT_VB_CHAR_COUNT) {
         root_match.vagabond_char_idx = deck[pos++];
+    }
+    if (has_vb2 && pos < ROOT_VB_CHAR_COUNT) {
+        root_match.vagabond2_char_idx = deck[pos++];
     }
     if (has_knaves) {
         for (int c = 0; c < ROOT_KNAVES_CAPTAINS && pos < ROOT_VB_CHAR_COUNT; c++) {
@@ -509,13 +563,16 @@ void root_adset_deal_factions(void)
         if (root_factions[i].is_militant) militants[m_count++] = i;
     }
 
-    /* Silently regenerate per A.8.2 until the minimum possible valid draft
-       Reach (assuming >= 1 Militant pick) is at least ROOT_MIN_REACH_FIXED (17).
+    /* Silently regenerate per A.8.2 until:
+       1) Knaves of the Deepwood and Vagabond are NOT both in the same draft
+       2) Minimum possible valid draft Reach (assuming >= 1 Militant pick,
+          with 1st Vagabond = 5 Reach and 2nd Vagabond = 2 Reach) >= 17.
        Only the final valid pool is ever shown to players. */
     for (int attempt = 0; attempt < 500; attempt++) {
-        root_match.pool_count       = pool_n;
-        root_match.militant_drafted = false;
-        root_match.draft_pick_step  = 0;
+        root_match.pool_count          = pool_n;
+        root_match.militant_drafted    = false;
+        root_match.draft_pick_step     = 0;
+        root_match.vagabond_first_pool = -1;
         for (int i = 0; i < ROOT_MAX_POOL; i++)    root_match.pool_picked_by[i] = -1;
         for (int i = 0; i < ROOT_MAX_PLAYERS; i++) root_match.seat_factions[i]  = -1;
 
@@ -530,8 +587,8 @@ void root_adset_deal_factions(void)
         } else {
             /* A.8.2 Step 2:
                1) Shuffle Militant cards and deal 1 Militant into slot 0.
-               2) Shuffle remaining Militants + all Insurgents and deal `n` more
-                  cards in exact dealt order (slot `pool_n - 1` is last dealt!). */
+               2) Shuffle remaining Militants + all Insurgents (including 2nd Vagabond)
+                  and deal `n` more cards in exact dealt order. */
             int first_m = militants[root_rand_range(m_count)];
             int rest[ROOT_FACTION_COUNT];
             int r_count = 0;
@@ -546,12 +603,37 @@ void root_adset_deal_factions(void)
             }
         }
 
+        /* Rule: Knaves and Vagabond cannot both be in the same draft */
+        bool has_knaves = false;
+        int  vb_slots[2] = { -1, -1 };
+        int  vb_found = 0;
+        for (int i = 0; i < pool_n; i++) {
+            int fi = root_match.pool_factions[i];
+            if (fi == ROOT_FACTION_KNAVES) {
+                has_knaves = true;
+            } else if (root_faction_is_vagabond(fi)) {
+                if (vb_found < 2) vb_slots[vb_found++] = i;
+            }
+        }
+        if (has_knaves && vb_found > 0) {
+            continue;
+        }
+
+        /* Normalize Vagabond slot IDs: lone Vagabond is always ROOT_FACTION_VAGABOND (5);
+           if 2 Vagabonds are present, first slot is VAGABOND and second is VAGABOND_2. */
+        if (vb_found == 1) {
+            root_match.pool_factions[vb_slots[0]] = ROOT_FACTION_VAGABOND;
+        } else if (vb_found == 2) {
+            root_match.pool_factions[vb_slots[0]] = ROOT_FACTION_VAGABOND;
+            root_match.pool_factions[vb_slots[1]] = ROOT_FACTION_VAGABOND_2;
+        }
+
         if (pool_min_valid_reach() >= ROOT_MIN_REACH_FIXED) {
             break;
         }
     }
 
-    /* Deal Vagabond character card (Rule III) & Knaves 4 Captain cards (Rule IV) */
+    /* Deal distinct Vagabond character card(s) (Rule III) or Knaves 4 Captains (Rule IV) */
     deal_special_character_cards();
 
     /* Start cursor on the first selectable card */
@@ -587,6 +669,9 @@ bool root_adset_pick_faction(int pool_idx)
     root_match.seat_factions[picker]    = fidx;
     if (root_factions[fidx].is_militant) {
         root_match.militant_drafted = true;
+    }
+    if (root_faction_is_vagabond(fidx) && root_match.vagabond_first_pool < 0) {
+        root_match.vagabond_first_pool = pool_idx;
     }
     root_match.draft_pick_step++;
 

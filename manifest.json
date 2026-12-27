@@ -1,6 +1,6 @@
 {
-  "version": 59,
-  "label": "v0.59",
-  "notes": "Fix Root ADSET minimum Reach rule to a fixed 17+ across all player counts (silently regenerates pools whose minimum valid draft Reach assuming >= 1 Militant pick is < 17 so only valid drafts are shown, removing mid-draft Reach locks while preserving A.8.2 Lock Last Insurgent, 2P Militants-only, Vagabond Character, and Knaves 4 Captains)",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.59/rotary-life-counter.bin"
+  "version": 60,
+  "label": "v0.60",
+  "notes": "Add Root ADSET Knaves/Vagabond mutual exclusion and 2-Vagabond support (1st Vagabond = 5 Reach, 2nd Vagabond = 2 Reach, guaranteed distinct Vagabond character cards, evaluated in fixed 17+ min-reach pool regeneration)",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.60/rotary-life-counter.bin"
 }
