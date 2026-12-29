@@ -383,22 +383,13 @@ static void cb_player_delete_click(lv_event_t *e)
 static void kb_on_char(char ch, void *ud)
 {
     (void)ud;
-    size_t len = strlen(root_kb_buf);
-    if (len + 1 < sizeof(root_kb_buf)) {
-        root_kb_buf[len]     = ch;
-        root_kb_buf[len + 1] = '\0';
-        knobby_kb_set_text(root_kb, root_kb_buf);
-    }
+    knobby_kb_insert_char(root_kb, root_kb_buf, sizeof(root_kb_buf), ch);
 }
 
 static void kb_on_bksp(void *ud)
 {
     (void)ud;
-    size_t len = strlen(root_kb_buf);
-    if (len > 0) {
-        root_kb_buf[len - 1] = '\0';
-        knobby_kb_set_text(root_kb, root_kb_buf);
-    }
+    knobby_kb_backspace(root_kb, root_kb_buf);
 }
 
 static void kb_on_clear(void *ud)
@@ -412,12 +403,14 @@ static void kb_on_cancel(void *ud)
 {
     (void)ud;
     knobby_haptics_play(HAPTIC_TICK);
+    knobby_kb_set_visible(root_kb, false);
     open_players_screen(players_manage_mode);
 }
 
 static void kb_on_save(void *ud)
 {
     (void)ud;
+    knobby_kb_set_visible(root_kb, false);
     int idx = root_db_add_player(root_kb_buf);
     if (idx >= 0) {
         knobby_haptics_play(HAPTIC_TICK_FIRM);
@@ -794,7 +787,7 @@ static void build_kb_screen(void)
                                kb_on_char, kb_on_bksp, kb_on_save, NULL);
     knobby_kb_set_callbacks(root_kb, kb_on_clear, kb_on_cancel);
     knobby_kb_set_placeholder(root_kb, "Player name...");
-    knobby_kb_set_visible(root_kb, true);
+    knobby_kb_set_visible(root_kb, false);
 }
 
 static void build_adset_map_screen(void)

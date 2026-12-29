@@ -106,9 +106,43 @@ function cleanField_(v) {
   return String(v || "").replace(/[\|\r\n]/g, " ").trim();
 }
 
+function isGenericPlayerName_(name) {
+  var s = cleanField_(name);
+  if (!s) return true;
+  if (/^p\d+$/i.test(s)) return true;
+  if (/^player\s*\d+$/i.test(s)) return true;
+  return false;
+}
+
 function makeMatchId_(m) {
   var plist = m.players.map(function(p) { return p.toLowerCase(); }).join(",");
   return "T" + m.turns + "_D" + m.duration_sec + "_W" + m.winner.toLowerCase() + "_P" + plist;
+}
+
+/**
+ * Extracts the match code before "_W" (Winner) from MatchID, e.g. "T7_D4593"
+ * from "T7_D4593_Wwalid_Posama,reef,saleh,walid", or computes "T<turns>_D<dur>"
+ * when MatchID is blank. Returns "" for untimed manual rows (duration_sec === 0)
+ * so separate untimed manual entries are not falsely collapsed.
+ */
+function extractMatchCode_(m) {
+  if (!m) return "";
+  var id = cleanField_(m.id);
+  if (id) {
+    var wIdx = id.indexOf("_W");
+    if (wIdx === -1) wIdx = id.indexOf("_w");
+    if (wIdx > 0) {
+      var prefix = id.substring(0, wIdx).trim().toUpperCase();
+      if (prefix && !/_D0$/i.test(prefix)) {
+        return prefix;
+      }
+      return "";
+    }
+  }
+  if (m.duration_sec > 0) {
+    return "T" + (parseInt(m.turns, 10) || 1) + "_D" + m.duration_sec;
+  }
+  return "";
 }
 
 /**
@@ -218,20 +252,27 @@ function scoreMatchCompleteness_(m) {
   }
   if (m.date) score += 1;
   if (m.winner_cmdr) score += 1;
+  if (m.players) {
+    for (var p = 0; p < m.players.length; p++) {
+      if (!isGenericPlayerName_(m.players[p])) score += 2;
+      if (m.commanders && cleanField_(m.commanders[p])) score += 1;
+    }
+  }
   return score;
 }
 
 /**
  * Removes invalid matches (winner or winning commander not actually in the game)
- * and duplicate rows (matching either exact MatchID or canonical duration +
- * winner + players/commanders fingerprint). For duplicates, keeps the most
- * complete row (e.g. preferring one with Turn Order populated).
+ * and duplicate rows (matching match code before "_W", exact MatchID, or
+ * canonical fingerprint). For duplicates, keeps the most complete row (preferring
+ * real player names, commanders, and Turn Order populated).
  */
 function cleanMatchesSheet_(sh) {
   var lastRow = sh.getLastRow();
   if (lastRow < 2) return { duplicates: 0, invalid: 0 };
   var vals = sh.getRange(2, 1, lastRow - 1, MATCH_HEADERS.length).getValues();
 
+  var keptByCode = {};
   var keptByFp = {};
   var keptById = {};
   var deleteSet = {};
@@ -249,14 +290,16 @@ function cleanMatchesSheet_(sh) {
     }
     var mid = m.id || makeMatchId_(m);
     var fp = makeMatchFingerprint_(m);
+    var code = extractMatchCode_(m);
     var sc = scoreMatchCompleteness_(m);
 
-    var prev = keptByFp[fp] || keptById[mid];
+    var prev = (code && keptByCode[code]) || keptByFp[fp] || keptById[mid];
     if (prev) {
       dupCount++;
       if (sc > prev.score) {
         deleteSet[prev.row] = true;
         var entry = { row: sheetRow, score: sc };
+        if (code) keptByCode[code] = entry;
         keptByFp[fp] = entry;
         keptById[mid] = entry;
       } else {
@@ -264,6 +307,7 @@ function cleanMatchesSheet_(sh) {
       }
     } else {
       var firstEntry = { row: sheetRow, score: sc };
+      if (code) keptByCode[code] = firstEntry;
       keptByFp[fp] = firstEntry;
       keptById[mid] = firstEntry;
     }
@@ -569,7 +613,7 @@ function mergeIncomingDecks_(sh, incomingDecks) {
     var pn = cleanField_(d.p || d.player);
     var cn = cleanField_(d.c || d.commander);
     if (!pn || !cn) continue;
-    if (/^player\s+[1-6]$/i.test(pn)) continue;
+    if (isGenericPlayerName_(pn)) continue;
     var key = pn.toLowerCase() + "|" + cn.toLowerCase();
     if (seen[key]) continue;
     seen[key] = true;
@@ -650,9 +694,12 @@ function doPost(e) {
   // Clean any pre-existing invalid or duplicate rows before checking incoming matches
   cleanMatchesSheet_(sh);
   var existing = readAllMatches_(sh);
+  var knownCodes = {};
   var knownIds = {};
   var knownFps = {};
   for (var i = 0; i < existing.length; i++) {
+    var eCode = extractMatchCode_(existing[i]);
+    if (eCode) knownCodes[eCode] = true;
     knownIds[existing[i].id] = true;
     knownFps[makeMatchFingerprint_(existing[i])] = true;
   }
@@ -684,8 +731,11 @@ function doPost(e) {
     };
     if (!isValidMatch_(norm)) continue;
     var mid = makeMatchId_(norm);
+    norm.id = mid;
     var fp = makeMatchFingerprint_(norm);
-    if (knownIds[mid] || knownFps[fp]) continue;
+    var code = extractMatchCode_(norm);
+    if ((code && knownCodes[code]) || knownIds[mid] || knownFps[fp]) continue;
+    if (code) knownCodes[code] = true;
     knownIds[mid] = true;
     knownFps[fp] = true;
 

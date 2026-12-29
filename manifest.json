@@ -1,6 +1,6 @@
 {
-  "version": 61,
-  "label": "v0.61",
-  "notes": "Add character-specific offline Vagabond artwork in Root (Arbiter, Ranger, Scoundrel, Thief, Tinker, Vagrant, Ronin, and Harrier) shown on both ADSET Draft cards and the full-screen Active Gameplay background",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.61/rotary-life-counter.bin"
+  "version": 62,
+  "label": "v0.62",
+  "notes": "Add visible typing cursor with hold-Spacebar left/right cursor sliding across all text boxes, pre-sync warning and in-place seat fix for matches with unset/generic player names (P1..P6, Player 1..6), and match-code deduplication in Google Sheets sync",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.62/rotary-life-counter.bin"
 }

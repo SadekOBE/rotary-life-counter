@@ -285,7 +285,7 @@ static void name_screen_show_list(void)
     if (mru_list_container) lv_obj_clear_flag(mru_list_container, LV_OBJ_FLAG_HIDDEN);
     if (btn_mru_select)     lv_obj_clear_flag(btn_mru_select, LV_OBJ_FLAG_HIDDEN);
     if (textarea_name)      lv_obj_add_flag(textarea_name, LV_OBJ_FLAG_HIDDEN);
-    if (keyboard_name)      lv_obj_add_flag(keyboard_name, LV_OBJ_FLAG_HIDDEN);
+    knobby_kb_set_visible(kb_rename, false);
     if (btn_name_save)      lv_obj_add_flag(btn_name_save, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -381,10 +381,13 @@ static void kb_rename_char_cb(char ch, void *ud)
 {
     (void)ud;
     if (textarea_name == NULL) return;
-    if (strlen(lv_textarea_get_text(textarea_name)) < 15) {
-        char s[2] = {ch, '\0'};
-        lv_textarea_add_text(textarea_name, s);
+    const char *txt = lv_textarea_get_text(textarea_name);
+    if (txt != NULL && strlen(txt) < 15) {
+        int cur = knobby_kb_get_cursor(kb_rename);
+        lv_textarea_set_cursor_pos(textarea_name, (int32_t)cur);
+        lv_textarea_add_char(textarea_name, (uint32_t)(unsigned char)ch);
         knobby_kb_set_text(kb_rename, lv_textarea_get_text(textarea_name));
+        knobby_kb_set_cursor(kb_rename, cur + 1);
     }
 }
 
@@ -392,8 +395,12 @@ static void kb_rename_bksp_cb(void *ud)
 {
     (void)ud;
     if (textarea_name != NULL) {
+        int cur = knobby_kb_get_cursor(kb_rename);
+        if (cur <= 0) return;
+        lv_textarea_set_cursor_pos(textarea_name, (int32_t)cur);
         lv_textarea_del_char(textarea_name);
         knobby_kb_set_text(kb_rename, lv_textarea_get_text(textarea_name));
+        knobby_kb_set_cursor(kb_rename, cur - 1);
     }
 }
 
@@ -470,6 +477,12 @@ void build_rename_screen(void)
     lv_textarea_set_one_line(textarea_name, true);
     ff6_style_window(textarea_name, 8);
     lv_obj_set_style_text_color(textarea_name, lv_color_hex(FF6_TEXT), 0);
+    lv_obj_set_style_border_side(textarea_name, LV_BORDER_SIDE_LEFT, LV_PART_CURSOR);
+    lv_obj_set_style_border_width(textarea_name, 2, LV_PART_CURSOR);
+    lv_obj_set_style_border_color(textarea_name, lv_color_hex(FF6_CYAN), LV_PART_CURSOR);
+    lv_obj_set_style_border_opa(textarea_name, LV_OPA_COVER, LV_PART_CURSOR);
+    lv_obj_set_style_bg_opa(textarea_name, LV_OPA_TRANSP, LV_PART_CURSOR);
+    lv_obj_set_style_anim_time(textarea_name, 0, LV_PART_CURSOR);
     lv_obj_add_event_cb(textarea_name, event_rename_ta_tap, LV_EVENT_CLICKED, NULL);
     lv_obj_add_flag(textarea_name, LV_OBJ_FLAG_HIDDEN);
 
@@ -477,8 +490,8 @@ void build_rename_screen(void)
                                  kb_rename_char_cb, kb_rename_bksp_cb, kb_rename_save_cb, NULL);
     knobby_kb_set_callbacks(kb_rename, kb_rename_clear_cb, kb_rename_min_cb);
     knobby_kb_set_placeholder(kb_rename, "Player name...");
+    knobby_kb_set_visible(kb_rename, false);
     keyboard_name = (kb_rename != NULL) ? kb_rename->root : NULL;
-    if (keyboard_name) lv_obj_add_flag(keyboard_name, LV_OBJ_FLAG_HIDDEN);
 
     btn_name_save = NULL;
 

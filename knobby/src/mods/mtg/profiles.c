@@ -292,6 +292,15 @@ static lv_obj_t *lbl_detail_header = NULL;
 static lv_obj_t *lbl_detail_meta = NULL;
 static lv_obj_t *detail_list_box = NULL;
 
+static lv_obj_t *sync_warn_overlay = NULL;
+static lv_obj_t *lbl_sync_warn_msg = NULL;
+static int sync_warn_first_bad_idx = -1;
+
+static lv_obj_t *detail_fix_overlay = NULL;
+static lv_obj_t *detail_fix_list = NULL;
+static lv_obj_t *lbl_detail_fix_title = NULL;
+static int detail_fix_seat = -1;
+
 // ---------- Pre-Match Home & Table Setup state ----------
 static int setup_player_count = 4;
 static int setup_timer_mode = CHESS_TIMER_OFF;
@@ -1240,12 +1249,71 @@ static void profile_record_commander_history(saved_profile_t *p, const char *cmd
 
 static bool is_default_player_name(const char *name)
 {
-    if (name == NULL || name[0] == '\0') return true;
-    if (strncmp(name, "Player ", 7) == 0 &&
-        name[7] >= '1' && name[7] <= '6' && name[8] == '\0') {
-        return true;
+    if (name == NULL) return true;
+    while (*name == ' ' || *name == '\t') name++;
+    if (*name == '\0') return true;
+
+    size_t len = strlen(name);
+    while (len > 0 && (name[len - 1] == ' ' || name[len - 1] == '\t')) len--;
+    if (len == 0) return true;
+
+    /* Match "P1".."P99" (case-insensitive) */
+    if ((name[0] == 'P' || name[0] == 'p') && len >= 2) {
+        bool all_digits = true;
+        for (size_t i = 1; i < len; i++) {
+            if (name[i] < '0' || name[i] > '9') { all_digits = false; break; }
+        }
+        if (all_digits) return true;
+    }
+
+    /* Match "Player 1".."Player 99" or "Player1".."Player99" (case-insensitive) */
+    if (len >= 7 && strncasecmp(name, "player", 6) == 0) {
+        size_t idx = 6;
+        while (idx < len && name[idx] == ' ') idx++;
+        if (idx < len) {
+            bool all_digits = true;
+            for (size_t i = idx; i < len; i++) {
+                if (name[i] < '0' || name[i] > '9') { all_digits = false; break; }
+            }
+            if (all_digits) return true;
+        }
     }
     return false;
+}
+
+static bool match_has_missing_player(const match_record_t *m)
+{
+    if (m == NULL) return true;
+    if (is_default_player_name(m->winner_name)) return true;
+    int cnt = (m->player_count <= MAX_DISPLAY_PLAYERS) ? m->player_count : MAX_DISPLAY_PLAYERS;
+    if (cnt <= 0) return true;
+    for (int p = 0; p < cnt; p++) {
+        if (is_default_player_name(m->players[p])) return true;
+    }
+    return false;
+}
+
+static void match_format_missing_names(const match_record_t *m, char *out, size_t out_sz)
+{
+    if (out == NULL || out_sz == 0) return;
+    out[0] = '\0';
+    if (m == NULL) return;
+    size_t pos = 0;
+    int cnt = (m->player_count <= MAX_DISPLAY_PLAYERS) ? m->player_count : MAX_DISPLAY_PLAYERS;
+    for (int p = 0; p < cnt; p++) {
+        if (!is_default_player_name(m->players[p])) continue;
+        if (pos > 0 && pos + 3 < out_sz) {
+            pos += (size_t)snprintf(out + pos, out_sz - pos, ", ");
+        }
+        if (m->players[p][0] != '\0') {
+            pos += (size_t)snprintf(out + pos, out_sz - pos, "%s", m->players[p]);
+        } else {
+            pos += (size_t)snprintf(out + pos, out_sz - pos, "Seat %d", p + 1);
+        }
+    }
+    if (pos == 0 && is_default_player_name(m->winner_name)) {
+        snprintf(out, out_sz, "%s", m->winner_name[0] ? m->winner_name : "Winner");
+    }
 }
 
 void save_current_seat_profile(int seat)
@@ -2314,9 +2382,122 @@ static void stats_timer_cb(lv_timer_t *t)
     refresh_stats_live_header();
 }
 
-static void event_open_match_detail(lv_event_t *e)
+static void open_match_detail_by_idx(int idx);
+static void refresh_stats_ui(void);
+
+static void event_detail_fix_cancel(lv_event_t *e)
 {
-    int idx = (int)(intptr_t)lv_event_get_user_data(e);
+    (void)e;
+    detail_fix_seat = -1;
+    if (detail_fix_overlay != NULL) {
+        lv_obj_add_flag(detail_fix_overlay, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void event_detail_fix_pick_profile(lv_event_t *e)
+{
+    int pslot = (int)(intptr_t)lv_event_get_user_data(e);
+    if (detail_match_idx < 0 || detail_match_idx >= db.match_count) return;
+    if (pslot < 0 || pslot >= MAX_SAVED_PROFILES || !db.profiles[pslot].in_use) return;
+
+    match_record_t *m = &db.matches[detail_match_idx];
+    if (detail_fix_seat < 0 || detail_fix_seat >= m->player_count || detail_fix_seat >= MAX_DISPLAY_PLAYERS) {
+        event_detail_fix_cancel(NULL);
+        return;
+    }
+
+    const char *old_name = m->players[detail_fix_seat];
+    char picked_name[24];
+    snprintf(picked_name, sizeof(picked_name), "%s", db.profiles[pslot].name);
+    bool is_win = (detail_fix_seat == m->winner_index);
+
+    if (strcasecmp(old_name, picked_name) != 0) {
+        int old_slot = find_profile_by_name(old_name);
+        if (old_slot >= 0 && old_slot < MAX_SAVED_PROFILES) {
+            if (db.profiles[old_slot].games_played > 0) db.profiles[old_slot].games_played--;
+            if (is_win && db.profiles[old_slot].wins > 0) db.profiles[old_slot].wins--;
+        }
+        db.profiles[pslot].games_played++;
+        if (is_win) db.profiles[pslot].wins++;
+
+        snprintf(m->players[detail_fix_seat], sizeof(m->players[detail_fix_seat]), "%s", picked_name);
+        if (is_win) {
+            snprintf(m->winner_name, sizeof(m->winner_name), "%s", picked_name);
+        }
+        profiles_save_storage();
+    }
+
+    detail_fix_seat = -1;
+    if (detail_fix_overlay != NULL) {
+        lv_obj_add_flag(detail_fix_overlay, LV_OBJ_FLAG_HIDDEN);
+    }
+    refresh_stats_ui();
+    open_match_detail_by_idx(detail_match_idx);
+}
+
+static void event_detail_tap_seat(lv_event_t *e)
+{
+    int seat = (int)(intptr_t)lv_event_get_user_data(e);
+    if (detail_match_idx < 0 || detail_match_idx >= db.match_count) return;
+    if (detail_fix_overlay == NULL || detail_fix_list == NULL) return;
+
+    const match_record_t *m = &db.matches[detail_match_idx];
+    if (seat < 0 || seat >= m->player_count || seat >= MAX_DISPLAY_PLAYERS) return;
+
+    detail_fix_seat = seat;
+    if (lbl_detail_fix_title != NULL) {
+        char tbuf[40];
+        snprintf(tbuf, sizeof(tbuf), "Seat %d (%s)", seat + 1,
+                 m->players[seat][0] ? m->players[seat] : "Empty");
+        lv_label_set_text(lbl_detail_fix_title, tbuf);
+    }
+
+    lv_obj_clean(detail_fix_list);
+    int y = 0;
+    int added = 0;
+    for (int i = 0; i < MAX_SAVED_PROFILES; i++) {
+        if (!db.profiles[i].in_use) continue;
+        if (is_default_player_name(db.profiles[i].name)) continue;
+
+        /* Skip profiles already seated in a different seat of this match */
+        bool in_other_seat = false;
+        for (int s = 0; s < m->player_count && s < MAX_DISPLAY_PLAYERS; s++) {
+            if (s != seat && strcasecmp(m->players[s], db.profiles[i].name) == 0) {
+                in_other_seat = true;
+                break;
+            }
+        }
+        if (in_other_seat) continue;
+
+        lv_obj_t *row = make_card_row(detail_fix_list, 208, 34, 0, (lv_coord_t)y,
+                                      0, event_detail_fix_pick_profile, (void *)(intptr_t)i);
+        lv_obj_t *nl = lv_label_create(row);
+        lv_label_set_text(nl, db.profiles[i].name);
+        lv_label_set_long_mode(nl, LV_LABEL_LONG_CLIP);
+        lv_obj_set_width(nl, 184);
+        lv_obj_set_style_text_color(nl, lv_color_white(), 0);
+        lv_obj_set_style_text_font(nl, &lv_font_montserrat_14, 0);
+        lv_obj_align(nl, LV_ALIGN_LEFT_MID, 14, 0);
+        y += 38;
+        added++;
+    }
+
+    if (added == 0) {
+        lv_obj_t *empty = lv_label_create(detail_fix_list);
+        lv_label_set_text(empty, "No saved profiles yet.\nAdd profiles from Setup.");
+        lv_obj_set_style_text_color(empty, lv_color_hex(IOS_SUBTEXT), 0);
+        lv_obj_set_style_text_font(empty, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_align(empty, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_align(empty, LV_ALIGN_TOP_MID, 0, 20);
+    }
+
+    lv_obj_scroll_to_y(detail_fix_list, 0, LV_ANIM_OFF);
+    lv_obj_clear_flag(detail_fix_overlay, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(detail_fix_overlay);
+}
+
+static void open_match_detail_by_idx(int idx)
+{
     const match_record_t *m;
     char dbuf[20];
     char meta[64];
@@ -2324,6 +2505,10 @@ static void event_open_match_detail(lv_event_t *e)
 
     if (idx < 0 || idx >= db.match_count || screen_match_detail == NULL) return;
     detail_match_idx = idx;
+    detail_fix_seat = -1;
+    if (detail_fix_overlay != NULL) {
+        lv_obj_add_flag(detail_fix_overlay, LV_OBJ_FLAG_HIDDEN);
+    }
     m = &db.matches[idx];
     format_duration_buf(m->duration_sec, dbuf, sizeof(dbuf));
 
@@ -2343,10 +2528,18 @@ static void event_open_match_detail(lv_event_t *e)
         lv_obj_clean(detail_list_box);
         for (int p = 0; p < m->player_count && p < MAX_DISPLAY_PLAYERS; p++) {
             bool is_win = (p == m->winner_index);
+            bool is_bad = is_default_player_name(m->players[p]);
+            uint32_t accent = is_bad ? IOS_ORANGE : (is_win ? IOS_GOLD : IOS_BORDER);
             lv_obj_t *row = make_card_row(detail_list_box, 232, 42, 0, (lv_coord_t)y,
-                                          is_win ? IOS_GOLD : IOS_BORDER, NULL, NULL);
+                                          accent, event_detail_tap_seat, (void *)(intptr_t)p);
             lv_obj_t *nl = lv_label_create(row);
-            if (is_win) {
+            if (is_bad) {
+                char bbuf[36];
+                snprintf(bbuf, sizeof(bbuf), LV_SYMBOL_WARNING " %s",
+                         m->players[p][0] ? m->players[p] : "Missing");
+                lv_label_set_text(nl, bbuf);
+                lv_obj_set_style_text_color(nl, lv_color_hex(IOS_ORANGE), 0);
+            } else if (is_win) {
                 char wbuf[28];
                 snprintf(wbuf, sizeof(wbuf), LV_SYMBOL_OK " %s", m->players[p]);
                 lv_label_set_text(nl, wbuf);
@@ -2356,7 +2549,13 @@ static void event_open_match_detail(lv_event_t *e)
                 lv_obj_set_style_text_color(nl, lv_color_white(), 0);
             }
             lv_obj_set_style_text_font(nl, &lv_font_montserrat_14, 0);
-            lv_obj_align(nl, LV_ALIGN_LEFT_MID, 18, -8);
+            lv_obj_align(nl, LV_ALIGN_LEFT_MID, 16, -8);
+
+            lv_obj_t *fixl = lv_label_create(row);
+            lv_label_set_text(fixl, is_bad ? "Tap to fix" : "Edit");
+            lv_obj_set_style_text_color(fixl, lv_color_hex(is_bad ? IOS_ORANGE : IOS_SUBTEXT), 0);
+            lv_obj_set_style_text_font(fixl, &lv_font_montserrat_12, 0);
+            lv_obj_align(fixl, LV_ALIGN_RIGHT_MID, -8, -8);
 
             lv_obj_t *cl = lv_label_create(row);
             lv_label_set_text(cl, m->commanders[p][0] ? m->commanders[p] : "No commander");
@@ -2364,13 +2563,19 @@ static void event_open_match_detail(lv_event_t *e)
             lv_obj_set_width(cl, 200);
             lv_obj_set_style_text_color(cl, lv_color_hex(IOS_SUBTEXT), 0);
             lv_obj_set_style_text_font(cl, &lv_font_montserrat_12, 0);
-            lv_obj_align(cl, LV_ALIGN_LEFT_MID, 18, 9);
+            lv_obj_align(cl, LV_ALIGN_LEFT_MID, 16, 9);
 
             y += 46;
         }
     }
 
     load_screen_if_needed(screen_match_detail);
+}
+
+static void event_open_match_detail(lv_event_t *e)
+{
+    int idx = (int)(intptr_t)lv_event_get_user_data(e);
+    open_match_detail_by_idx(idx);
 }
 
 static void refresh_stats_ui(void)
@@ -2414,15 +2619,19 @@ static void refresh_stats_ui(void)
         char meta_buf[32];
         char line1[64];
         char line2[128];
+        bool needs_fix = match_has_missing_player(m);
 
         format_duration_buf(m->duration_sec, dbuf, sizeof(dbuf));
         snprintf(meta_buf, sizeof(meta_buf), "T%u %s",
                  (unsigned)(m->final_turn ? m->final_turn : 1), dbuf);
 
         lv_obj_t *card = make_card_row(stats_list_box, 234, 58, 0, (lv_coord_t)y,
-                                       IOS_GOLD, event_open_match_detail, (void *)(intptr_t)i);
+                                       needs_fix ? IOS_ORANGE : IOS_GOLD,
+                                       event_open_match_detail, (void *)(intptr_t)i);
 
-        if (m->winner_commander[0] != '\0') {
+        if (needs_fix) {
+            snprintf(line1, sizeof(line1), LV_SYMBOL_WARNING " %s Won", m->winner_name);
+        } else if (m->winner_commander[0] != '\0') {
             snprintf(line1, sizeof(line1), "%s (%s)", m->winner_name, m->winner_commander);
         } else {
             snprintf(line1, sizeof(line1), "%s Won", m->winner_name);
@@ -2432,7 +2641,7 @@ static void refresh_stats_ui(void)
         lv_label_set_text(l1, line1);
         lv_label_set_long_mode(l1, LV_LABEL_LONG_CLIP);
         lv_obj_set_width(l1, 146);
-        lv_obj_set_style_text_color(l1, lv_color_white(), 0);
+        lv_obj_set_style_text_color(l1, needs_fix ? lv_color_hex(IOS_ORANGE) : lv_color_white(), 0);
         lv_obj_set_style_text_font(l1, &lv_font_montserrat_14, 0);
         lv_obj_align(l1, LV_ALIGN_TOP_LEFT, 16, 8);
 
@@ -2960,10 +3169,19 @@ void stats_toggle_screen(void)
 void stats_knob_scroll(int delta)
 {
     lv_obj_t *box = NULL;
-    if (lv_scr_act() == screen_stats) {
-        box = stats_list_box;
-    } else if (lv_scr_act() == screen_stats_overall) {
+    lv_obj_t *scr = lv_scr_act();
+    if (scr == screen_stats) {
+        if (sync_warn_overlay == NULL || lv_obj_has_flag(sync_warn_overlay, LV_OBJ_FLAG_HIDDEN)) {
+            box = stats_list_box;
+        }
+    } else if (scr == screen_stats_overall) {
         box = overall_stats_box;
+    } else if (scr == screen_match_detail) {
+        if (detail_fix_overlay != NULL && !lv_obj_has_flag(detail_fix_overlay, LV_OBJ_FLAG_HIDDEN)) {
+            box = detail_fix_list;
+        } else {
+            box = detail_list_box;
+        }
     }
     if (box != NULL) {
         lv_obj_scroll_by_bounded(box, 0, (lv_coord_t)(-delta * 54), LV_ANIM_ON);
@@ -2988,6 +3206,12 @@ void profiles_knob_scroll(int delta)
         box = custom_results_box;
     } else if (scr == screen_wifi_setup) {
         box = get_wifi_scroll_box();
+    } else if (scr == screen_match_detail) {
+        if (detail_fix_overlay != NULL && !lv_obj_has_flag(detail_fix_overlay, LV_OBJ_FLAG_HIDDEN)) {
+            box = detail_fix_list;
+        } else {
+            box = detail_list_box;
+        }
     }
     if (box != NULL) {
         lv_obj_scroll_by_bounded(box, 0, (lv_coord_t)(-delta * 54), LV_ANIM_ON);
@@ -3053,10 +3277,7 @@ void open_stats_winner_screen(void)
 static void kb_custom_char_cb(char ch, void *ud)
 {
     (void)ud;
-    size_t len = strlen(custom_cmdr_buf);
-    if (len + 1 < sizeof(custom_cmdr_buf)) {
-        custom_cmdr_buf[len] = ch;
-        custom_cmdr_buf[len + 1] = '\0';
+    if (knobby_kb_insert_char(custom_kb, custom_cmdr_buf, sizeof(custom_cmdr_buf), ch)) {
         refresh_custom_cmdr_label();
     }
 }
@@ -3064,9 +3285,7 @@ static void kb_custom_char_cb(char ch, void *ud)
 static void kb_custom_bksp_cb(void *ud)
 {
     (void)ud;
-    size_t len = strlen(custom_cmdr_buf);
-    if (len > 0) {
-        custom_cmdr_buf[len - 1] = '\0';
+    if (knobby_kb_backspace(custom_kb, custom_cmdr_buf)) {
         refresh_custom_cmdr_label();
     }
 }
@@ -3097,10 +3316,7 @@ static void kb_editor_char_cb(char ch, void *ud)
     (void)ud;
     char *dst = (editor_field == 0) ? editor_name_buf : editor_cmdr_buf;
     size_t max_len = (editor_field == 0) ? sizeof(editor_name_buf) : sizeof(editor_cmdr_buf);
-    size_t len = strlen(dst);
-    if (len + 1 < max_len) {
-        dst[len] = ch;
-        dst[len + 1] = '\0';
+    if (knobby_kb_insert_char(editor_kb, dst, max_len, ch)) {
         refresh_seat_editor_fields();
     }
 }
@@ -3109,9 +3325,7 @@ static void kb_editor_bksp_cb(void *ud)
 {
     (void)ud;
     char *dst = (editor_field == 0) ? editor_name_buf : editor_cmdr_buf;
-    size_t len = strlen(dst);
-    if (len > 0) {
-        dst[len - 1] = '\0';
+    if (knobby_kb_backspace(editor_kb, dst)) {
         refresh_seat_editor_fields();
     }
 }
@@ -3462,9 +3676,12 @@ static bool profiles_start_sheets_sync(bool silent)
     size_t pos = 0;
     pos += (size_t)snprintf(json + pos, cap - pos, "{\"matches\":[");
 
+    bool first_match = true;
     for (int i = 0; i < db.match_count && pos + 512 < cap; i++) {
         const match_record_t *m = &db.matches[i];
-        if (i > 0) json[pos++] = ',';
+        if (match_has_missing_player(m)) continue;
+        if (!first_match) json[pos++] = ',';
+        first_match = false;
         pos += (size_t)snprintf(json + pos, cap - pos, "{\"dur\":%lu,\"turns\":%u,\"winner\":",
                                 (unsigned long)m->duration_sec,
                                 (unsigned)(m->final_turn ? m->final_turn : 1));
@@ -3534,9 +3751,68 @@ static bool profiles_start_sheets_sync(bool silent)
 #endif
 }
 
+static void event_sync_warn_cancel(lv_event_t *e)
+{
+    (void)e;
+    if (sync_warn_overlay != NULL) {
+        lv_obj_add_flag(sync_warn_overlay, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void event_sync_warn_fix(lv_event_t *e)
+{
+    (void)e;
+    if (sync_warn_overlay != NULL) {
+        lv_obj_add_flag(sync_warn_overlay, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (sync_warn_first_bad_idx >= 0 && sync_warn_first_bad_idx < db.match_count) {
+        open_match_detail_by_idx(sync_warn_first_bad_idx);
+    }
+}
+
+static void event_sync_warn_skip(lv_event_t *e)
+{
+    (void)e;
+    if (sync_warn_overlay != NULL) {
+        lv_obj_add_flag(sync_warn_overlay, LV_OBJ_FLAG_HIDDEN);
+    }
+    profiles_start_sheets_sync(false);
+}
+
 static void event_sync_sheets(lv_event_t *e)
 {
     (void)e;
+    int bad_count = 0;
+    int first_bad = -1;
+    for (int i = 0; i < db.match_count; i++) {
+        if (match_has_missing_player(&db.matches[i])) {
+            if (first_bad < 0) first_bad = i;
+            bad_count++;
+        }
+    }
+
+    if (bad_count > 0 && sync_warn_overlay != NULL) {
+        sync_warn_first_bad_idx = first_bad;
+        if (lbl_sync_warn_msg != NULL) {
+            const match_record_t *bm = &db.matches[first_bad];
+            char names_buf[48];
+            char dbuf[20];
+            char msg[160];
+            match_format_missing_names(bm, names_buf, sizeof(names_buf));
+            format_duration_buf(bm->duration_sec, dbuf, sizeof(dbuf));
+            snprintf(msg, sizeof(msg),
+                     "%d match%s missing player\nname%s (T%u %s: %s).\nFix player info before\nsyncing to Sheets.",
+                     bad_count, (bad_count == 1) ? " is" : "es are",
+                     (strchr(names_buf, ',') != NULL) ? "s" : "",
+                     (unsigned)(bm->final_turn ? bm->final_turn : 1),
+                     dbuf, names_buf);
+            lv_label_set_text(lbl_sync_warn_msg, msg);
+        }
+        lv_obj_clear_flag(sync_warn_overlay, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(sync_warn_overlay);
+        return;
+    }
+
     profiles_start_sheets_sync(false);
 }
 
@@ -3693,6 +3969,29 @@ void knobby_on_sheets_sync_done(bool ok, const char *response_text)
     if (!buf) return;
     memcpy(buf, response_text, len + 1);
 
+    /* Preserve local matches with missing/generic player names that were skipped
+       during upload so they stay in History until the user fixes or deletes them. */
+    typedef struct {
+        match_record_t rec;
+        uint8_t to[4];
+    } unfixed_match_bak_t;
+    int unfixed_cnt = 0;
+#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
+    unfixed_match_bak_t *unfixed_bak = (unfixed_match_bak_t *)heap_caps_malloc(
+        4 * sizeof(unfixed_match_bak_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    unfixed_match_bak_t *unfixed_bak = (unfixed_match_bak_t *)malloc(4 * sizeof(unfixed_match_bak_t));
+#endif
+    if (unfixed_bak != NULL) {
+        for (int i = 0; i < (int)db.match_count && unfixed_cnt < 4; i++) {
+            if (match_has_missing_player(&db.matches[i])) {
+                unfixed_bak[unfixed_cnt].rec = db.matches[i];
+                memcpy(unfixed_bak[unfixed_cnt].to, db.match_place_turn_order[i], 4);
+                unfixed_cnt++;
+            }
+        }
+    }
+
     uint16_t new_total = 0;
     uint16_t new_match_count = 0;
     uint8_t new_p_count = 0;
@@ -3731,7 +4030,7 @@ void knobby_on_sheets_sync_done(bool ok, const char *response_text)
             for (int p = 0; p < pc; p++) {
                 snprintf(m->players[p], sizeof(m->players[p]), "%s", next_pipe_field(&cur));
                 snprintf(m->commanders[p], sizeof(m->commanders[p]), "%s", next_pipe_field(&cur));
-                if (m->players[p][0] != '\0') {
+                if (m->players[p][0] != '\0' && !is_default_player_name(m->players[p])) {
                     int pslot = find_profile_by_name(m->players[p]);
                     if (pslot < 0) {
                         for (int s = 0; s < MAX_SAVED_PROFILES; s++) {
@@ -3787,7 +4086,7 @@ void knobby_on_sheets_sync_done(bool ok, const char *response_text)
         } else if (strcmp(tag, "D") == 0) {
             const char *dp = next_pipe_field(&cur);
             const char *dc = next_pipe_field(&cur);
-            if (dp && dp[0] != '\0' && dc && dc[0] != '\0') {
+            if (dp && dp[0] != '\0' && !is_default_player_name(dp) && dc && dc[0] != '\0') {
                 has_decks_tab = true;
                 int pslot = find_profile_by_name(dp);
                 if (pslot < 0) {
@@ -3823,6 +4122,38 @@ void knobby_on_sheets_sync_done(bool ok, const char *response_text)
 #else
     free(buf);
 #endif
+
+    /* Re-prepend any unfixed local matches not already present in the Sheet
+       (by match code T<turns>_D<duration_sec>) so the user can still fix them. */
+    if (unfixed_bak != NULL) {
+        for (int u = unfixed_cnt - 1; u >= 0; u--) {
+            bool already_in_sheet = false;
+            if (unfixed_bak[u].rec.duration_sec > 0) {
+                for (int j = 0; j < (int)new_match_count; j++) {
+                    if (db.matches[j].duration_sec == unfixed_bak[u].rec.duration_sec &&
+                        db.matches[j].final_turn == unfixed_bak[u].rec.final_turn) {
+                        already_in_sheet = true;
+                        break;
+                    }
+                }
+            }
+            if (!already_in_sheet) {
+                int keep = (new_match_count < MAX_MATCH_HISTORY) ? new_match_count : (MAX_MATCH_HISTORY - 1);
+                for (int j = keep; j > 0; j--) {
+                    db.matches[j] = db.matches[j - 1];
+                    memcpy(db.match_place_turn_order[j], db.match_place_turn_order[j - 1], 4);
+                }
+                db.matches[0] = unfixed_bak[u].rec;
+                memcpy(db.match_place_turn_order[0], unfixed_bak[u].to, 4);
+                if (new_match_count < MAX_MATCH_HISTORY) new_match_count++;
+            }
+        }
+#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
+        heap_caps_free(unfixed_bak);
+#else
+        free(unfixed_bak);
+#endif
+    }
 
     db.match_count = new_match_count;
     db.total_matches_played = (new_total > new_match_count) ? new_total : new_match_count;
@@ -3987,6 +4318,69 @@ void build_stats_screen(void)
 
     make_top_back_btn(screen_stats);
 
+    /* Pre-sync warning overlay when any stored match has missing/generic player names */
+    sync_warn_overlay = lv_obj_create(screen_stats);
+    lv_obj_remove_style_all(sync_warn_overlay);
+    lv_obj_set_size(sync_warn_overlay, 360, 360);
+    lv_obj_set_pos(sync_warn_overlay, 0, 0);
+    lv_obj_set_style_bg_color(sync_warn_overlay, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(sync_warn_overlay, LV_OPA_80, 0);
+    lv_obj_add_flag(sync_warn_overlay, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(sync_warn_overlay, LV_OBJ_FLAG_HIDDEN);
+    {
+        lv_obj_t *card = lv_obj_create(sync_warn_overlay);
+        lv_obj_remove_style_all(card);
+        lv_obj_set_size(card, 246, 222);
+        lv_obj_center(card);
+        ff6_style_window(card, 8);
+        lv_obj_set_style_border_color(card, lv_color_hex(IOS_ORANGE), 0);
+        lv_obj_set_style_border_width(card, 2, 0);
+        lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+
+        lv_obj_t *wt = lv_label_create(card);
+        lv_label_set_text(wt, LV_SYMBOL_WARNING " Unset Player");
+        lv_obj_set_style_text_color(wt, lv_color_hex(IOS_ORANGE), 0);
+        lv_obj_set_style_text_font(wt, &lv_font_montserrat_16, 0);
+        lv_obj_align(wt, LV_ALIGN_TOP_MID, 0, 12);
+
+        lbl_sync_warn_msg = lv_label_create(card);
+        lv_label_set_text(lbl_sync_warn_msg, "Fix missing player names\nbefore syncing.");
+        lv_obj_set_width(lbl_sync_warn_msg, 222);
+        lv_obj_set_style_text_align(lbl_sync_warn_msg, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_color(lbl_sync_warn_msg, lv_color_hex(FF6_TEXT), 0);
+        lv_obj_set_style_text_font(lbl_sync_warn_msg, &lv_font_montserrat_12, 0);
+        lv_obj_align(lbl_sync_warn_msg, LV_ALIGN_TOP_MID, 0, 38);
+
+        lv_obj_t *bfix = make_card_row(card, 206, 32, 20, 108,
+                                       IOS_GOLD, event_sync_warn_fix, NULL);
+        lv_obj_set_style_radius(bfix, 8, 0);
+        lv_obj_set_style_bg_color(bfix, lv_color_hex(0x3A2E0A), 0);
+        lv_obj_t *lfix = lv_label_create(bfix);
+        lv_label_set_text(lfix, LV_SYMBOL_EDIT " Fix Match Info");
+        lv_obj_set_style_text_color(lfix, lv_color_hex(IOS_GOLD), 0);
+        lv_obj_set_style_text_font(lfix, &lv_font_montserrat_14, 0);
+        lv_obj_center(lfix);
+
+        lv_obj_t *bskip = make_card_row(card, 206, 30, 20, 146,
+                                        IOS_BLUE, event_sync_warn_skip, NULL);
+        lv_obj_set_style_radius(bskip, 8, 0);
+        lv_obj_set_style_bg_color(bskip, lv_color_hex(0x0D2B4C), 0);
+        lv_obj_t *lskip = lv_label_create(bskip);
+        lv_label_set_text(lskip, LV_SYMBOL_REFRESH " Sync Valid Only");
+        lv_obj_set_style_text_color(lskip, lv_color_hex(IOS_BLUE), 0);
+        lv_obj_set_style_text_font(lskip, &lv_font_montserrat_12, 0);
+        lv_obj_center(lskip);
+
+        lv_obj_t *bcan = make_card_row(card, 130, 28, 58, 182,
+                                       0, event_sync_warn_cancel, NULL);
+        lv_obj_set_style_radius(bcan, 8, 0);
+        lv_obj_t *lcan = lv_label_create(bcan);
+        lv_label_set_text(lcan, "Cancel");
+        lv_obj_set_style_text_color(lcan, lv_color_hex(IOS_SUBTEXT), 0);
+        lv_obj_set_style_text_font(lcan, &lv_font_montserrat_12, 0);
+        lv_obj_center(lcan);
+    }
+
     stats_live_timer = lv_timer_create(stats_timer_cb, 1000, NULL);
     lv_timer_pause(stats_live_timer);
 
@@ -4088,6 +4482,49 @@ void build_stats_screen(void)
     lv_obj_center(ldm);
 
     make_top_back_btn(screen_match_detail);
+
+    /* Profile picker overlay for fixing a match seat's player name in place */
+    detail_fix_overlay = lv_obj_create(screen_match_detail);
+    lv_obj_remove_style_all(detail_fix_overlay);
+    lv_obj_set_size(detail_fix_overlay, 360, 360);
+    lv_obj_set_pos(detail_fix_overlay, 0, 0);
+    lv_obj_set_style_bg_color(detail_fix_overlay, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(detail_fix_overlay, LV_OPA_80, 0);
+    lv_obj_add_flag(detail_fix_overlay, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(detail_fix_overlay, LV_OBJ_FLAG_HIDDEN);
+    {
+        lv_obj_t *card = lv_obj_create(detail_fix_overlay);
+        lv_obj_remove_style_all(card);
+        lv_obj_set_size(card, 236, 236);
+        lv_obj_center(card);
+        ff6_style_window(card, 8);
+        lv_obj_set_style_border_color(card, lv_color_hex(FF6_CYAN), 0);
+        lv_obj_set_style_border_width(card, 2, 0);
+        lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+
+        lbl_detail_fix_title = lv_label_create(card);
+        lv_label_set_text(lbl_detail_fix_title, "Assign Player");
+        lv_obj_set_style_text_color(lbl_detail_fix_title, lv_color_hex(FF6_GOLD), 0);
+        lv_obj_set_style_text_font(lbl_detail_fix_title, &lv_font_montserrat_14, 0);
+        lv_obj_align(lbl_detail_fix_title, LV_ALIGN_TOP_MID, 0, 10);
+
+        detail_fix_list = lv_obj_create(card);
+        lv_obj_set_size(detail_fix_list, 212, 152);
+        lv_obj_align(detail_fix_list, LV_ALIGN_TOP_MID, 0, 34);
+        lv_obj_set_style_bg_opa(detail_fix_list, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(detail_fix_list, 0, 0);
+        lv_obj_set_style_pad_all(detail_fix_list, 0, 0);
+        lv_obj_set_scrollbar_mode(detail_fix_list, LV_SCROLLBAR_MODE_AUTO);
+
+        lv_obj_t *bcan = make_card_row(card, 130, 30, 53, 194,
+                                       0, event_detail_fix_cancel, NULL);
+        lv_obj_set_style_radius(bcan, 8, 0);
+        lv_obj_t *lcan = lv_label_create(bcan);
+        lv_label_set_text(lcan, "Cancel");
+        lv_obj_set_style_text_color(lcan, lv_color_hex(IOS_SUBTEXT), 0);
+        lv_obj_set_style_text_font(lcan, &lv_font_montserrat_12, 0);
+        lv_obj_center(lcan);
+    }
 }
 
 // =========================================================================
@@ -5175,7 +5612,16 @@ bool profiles_handle_back(lv_obj_t *screen)
         return true;
     }
     if (screen == screen_match_detail) {
+        if (detail_fix_overlay != NULL && !lv_obj_has_flag(detail_fix_overlay, LV_OBJ_FLAG_HIDDEN)) {
+            event_detail_fix_cancel(NULL);
+            return true;
+        }
         open_stats_screen();
+        return true;
+    }
+    if (screen == screen_stats && sync_warn_overlay != NULL &&
+        !lv_obj_has_flag(sync_warn_overlay, LV_OBJ_FLAG_HIDDEN)) {
+        event_sync_warn_cancel(NULL);
         return true;
     }
     if (screen == screen_profile_decks) {
@@ -6065,10 +6511,7 @@ static void kb_wifi_char_cb(char ch, void *ud)
     (void)ud;
     char *dst = (wifi_active_field == 0) ? wifi_ssid_buf : wifi_pass_buf;
     size_t max_len = (wifi_active_field == 0) ? sizeof(wifi_ssid_buf) : sizeof(wifi_pass_buf);
-    size_t len = strlen(dst);
-    if (len + 1 < max_len) {
-        dst[len] = ch;
-        dst[len + 1] = '\0';
+    if (knobby_kb_insert_char(wifi_kb, dst, max_len, ch)) {
         refresh_wifi_fields();
     }
 }
@@ -6077,9 +6520,7 @@ static void kb_wifi_bksp_cb(void *ud)
 {
     (void)ud;
     char *dst = (wifi_active_field == 0) ? wifi_ssid_buf : wifi_pass_buf;
-    size_t len = strlen(dst);
-    if (len > 0) {
-        dst[len - 1] = '\0';
+    if (knobby_kb_backspace(wifi_kb, dst)) {
         refresh_wifi_fields();
     }
 }

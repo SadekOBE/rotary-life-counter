@@ -9,8 +9,8 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.61** (`KNOBBY_FW_VERSION_NUM 61`, `KNOBBY_FW_VERSION "v0.61"` in `knobby/knobby_ota.h`) |
-| **Google Sheets Script** | `google_sheets_sync.gs` (latest: canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
+| **Current Firmware** | **v0.62** (`KNOBBY_FW_VERSION_NUM 62`, `KNOBBY_FW_VERSION "v0.62"` in `knobby/knobby_ota.h`) |
+| **Google Sheets Script** | `google_sheets_sync.gs` (latest: match-code dedup before `_W` + canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
 | **OTA Release Binary** | `rotary-life-counter.bin` |
@@ -219,6 +219,10 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.62**:
+  - **On-Screen Keyboard Typing Cursor & Hold-Spacebar Trackpad (`knobby/src/core/knobby_kb.h/.c`, `knobby/src/mods/mtg/profiles.c`, `knobby/src/mods/mtg/rename.c`, `knobby/src/mods/root/root_ui.c`):** Upgraded the shared keyboard preview bar to a single-line `lv_textarea` with a visible blinking cyan typing cursor (auto-paused when hidden to preserve light sleep) and tap-to-place cursor support. Pressing and holding the **Space** bar (`220 ms`) engages `< Cursor >` slide mode (solid gold cursor + `HAPTIC_TICK` feedback every `12 px`, gesture bubble suppressed so sliding right never switches to `123` mode, and space-insert suppressed on release). Wired cursor-position insertion and backspace (`knobby_kb_insert_char` / `knobby_kb_backspace`) across all 5 text entry boxes (Rename, Custom Commander, Seat Editor, Wi-Fi Setup, and Root Add Player).
+  - **Pre-Sync Unset Player Warning & In-Place Match Seat Fix (`knobby/src/mods/mtg/profiles.c`):** Expanded `is_default_player_name()` to catch blank/whitespace names, `P1`..`P99`, and `Player 1`..`Player 99`. Tapping **Sync** when any stored match has unset/generic player info now displays a pre-sync warning modal (`Unset Player`) listing the offending match & seats with **Fix Match Info** (jumps straight to clickable Match Detail with a saved-profile picker overlay to fix any seat in place), **Sync Valid Only**, and **Cancel**. Boot auto-sync and manual sync skip uploading incomplete matches while preserving them locally in History (flagged with an orange warning icon) until fixed or deleted.
+  - **Google Sheets Match Code Deduplication (`google_sheets_sync.gs`):** Added `extractMatchCode_()` extracting the prefix before `_W` from `MatchID` (e.g. `T7_D4593` from `T7_D4593_Wwalid_Posama,reef,saleh,walid`, ignoring untimed `D0` manual entries). `doPost()` now ignores adding any incoming match whose match code already exists in the Sheet, and `cleanMatchesSheet_()` deduplicates existing rows by match code while preferring rows with real player names, commanders, and Turn Order via `scoreMatchCompleteness_()`.
 - **v0.61**:
   - **Root Character-Specific Vagabond Offline Artwork (`scripts/gen_root_art.py`, `knobby/src/mods/root/root_art.h/.c`, `root_game.h/.c`, `root_ui.c`):** Extracted and locally embedded 7 additional Vagabond character portraits (`Arbiter`, `Ranger`, `Scoundrel`, `Tinker`, `Vagrant`, `Ronin`, `Harrier`, alongside `Thief` = 20 total `160×108` 8-bit paletted portraits on seamless `#E8DBB8` parchment; `Adventurer` uses the default Vagabond portrait). Added `root_faction_art_idx()` and updated `load_draft_art()`/`load_play_art()` to resolve and cache art per character so both ADSET Draft cards and the Active Gameplay background display the exact Vagabond character (including two distinct portraits in 2-Vagabond games).
 - **v0.60**:

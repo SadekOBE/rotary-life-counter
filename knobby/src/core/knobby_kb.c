@@ -1,12 +1,18 @@
 #include "knobby_kb.h"
 #include "ff6_theme.h"
+#include "../../knobby_haptics.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 /* All 26 letters on ONE single QWERTY keyboard (10 + 9 + 7 = 26).
    Swipe RIGHT cycles Letters -> Numbers -> Symbols -> Letters.
-   Swipe UP toggles Caps Lock. */
+   Swipe UP toggles Caps Lock.
+   Press & hold Spacebar and slide left/right to move the typing cursor. */
+
+#define KB_SPACE_HOLD_MS     220
+#define KB_SPACE_STEP_PX      12
+#define KB_CURSOR_BLINK_MS   550
 
 static const int kb_row_counts[KNOBBY_KB_ROWS] = {10, 9, 7};
 
@@ -33,6 +39,14 @@ static const char * const kb_symbols[KNOBBY_KB_ROWS] = {
     "_\\|~<>@$-",
     ".,?!'\":;"
 };
+
+static void kb_set_cursor_style(knobby_kb_t *kb, uint32_t blink_ms, uint32_t color_hex)
+{
+    if (kb == NULL || kb->ta_preview == NULL) return;
+    lv_obj_set_style_border_color(kb->ta_preview, lv_color_hex(color_hex), LV_PART_CURSOR);
+    lv_obj_set_style_anim_time(kb->ta_preview, blink_ms, LV_PART_CURSOR);
+    lv_event_send(kb->ta_preview, LV_EVENT_FOCUSED, NULL);
+}
 
 static lv_obj_t *make_kb_btn(lv_obj_t *parent, lv_coord_t w, lv_coord_t h,
                              lv_coord_t x, lv_coord_t y,
@@ -82,7 +96,7 @@ static void kb_refresh(knobby_kb_t *kb)
         }
     }
 
-    if (kb->lbl_mode_hint != NULL) {
+    if (kb->lbl_mode_hint != NULL && !kb->space_sliding) {
         if (kb->mode == 0) {
             lv_label_set_text(kb->lbl_mode_hint,
                               kb->caps ? "CAPS LOCK  |  Swipe -> 123"
@@ -99,10 +113,129 @@ static void kb_refresh(knobby_kb_t *kb)
     }
 }
 
-static void cb_kb_gesture(lv_event_t *e)
+static void kb_space_enter_slide(knobby_kb_t *kb, lv_coord_t cur_x)
+{
+    if (kb == NULL || kb->space_sliding) return;
+    kb->space_sliding = true;
+    kb->suppress_space_click = true;
+    kb->space_anchor_x = cur_x;
+    knobby_haptics_play(HAPTIC_TICK_FIRM);
+
+    if (kb->lbl_space != NULL) {
+        lv_label_set_text(kb->lbl_space, "< Cursor >");
+        lv_obj_set_style_text_color(kb->lbl_space, lv_color_hex(FF6_CYAN), 0);
+    }
+    if (kb->btn_space != NULL) {
+        lv_obj_set_style_border_color(kb->btn_space, lv_color_hex(FF6_CYAN), 0);
+        lv_obj_set_style_border_width(kb->btn_space, 2, 0);
+    }
+    if (kb->lbl_mode_hint != NULL) {
+        lv_label_set_text(kb->lbl_mode_hint, "Slide Space left / right");
+        lv_obj_set_style_text_color(kb->lbl_mode_hint, lv_color_hex(FF6_CYAN), 0);
+    }
+    /* Keep cursor solid gold while sliding so it never blinks out mid-drag */
+    kb_set_cursor_style(kb, 0, FF6_GOLD);
+}
+
+static void kb_space_end_slide(knobby_kb_t *kb)
+{
+    if (kb == NULL) return;
+    kb->space_held = false;
+    if (!kb->space_sliding) return;
+    kb->space_sliding = false;
+
+    if (kb->lbl_space != NULL) {
+        lv_label_set_text(kb->lbl_space, "Space");
+        lv_obj_set_style_text_color(kb->lbl_space, lv_color_hex(FF6_TEXT), 0);
+    }
+    if (kb->btn_space != NULL) {
+        lv_obj_set_style_border_color(kb->btn_space, lv_color_hex(FF6_BORDER_SILVER), 0);
+        lv_obj_set_style_border_width(kb->btn_space, 1, 0);
+    }
+    kb_refresh(kb);
+    if (knobby_kb_is_visible(kb)) {
+        kb_set_cursor_style(kb, KB_CURSOR_BLINK_MS, FF6_CYAN);
+    } else {
+        kb_set_cursor_style(kb, 0, FF6_CYAN);
+    }
+}
+
+static void cb_kb_space_event(lv_event_t *e)
 {
     knobby_kb_t *kb = (knobby_kb_t *)lv_event_get_user_data(e);
     if (kb == NULL) return;
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_indev_t *indev = lv_indev_get_act();
+
+    if (code == LV_EVENT_PRESSED) {
+        kb->space_held = true;
+        kb->space_sliding = false;
+        kb->suppress_space_click = false;
+        kb->space_press_tick = lv_tick_get();
+        if (indev != NULL) {
+            lv_point_t pt;
+            lv_indev_get_point(indev, &pt);
+            kb->space_anchor_x = pt.x;
+        }
+    } else if (code == LV_EVENT_LONG_PRESSED) {
+        if (kb->space_held && !kb->space_sliding) {
+            lv_coord_t cx = kb->space_anchor_x;
+            if (indev != NULL) {
+                lv_point_t pt;
+                lv_indev_get_point(indev, &pt);
+                cx = pt.x;
+            }
+            kb_space_enter_slide(kb, cx);
+        }
+    } else if (code == LV_EVENT_PRESSING) {
+        if (!kb->space_held || indev == NULL) return;
+        lv_point_t pt;
+        lv_indev_get_point(indev, &pt);
+
+        if (!kb->space_sliding) {
+            if (lv_tick_elaps(kb->space_press_tick) >= KB_SPACE_HOLD_MS) {
+                kb_space_enter_slide(kb, pt.x);
+            }
+            return;
+        }
+
+        if (kb->ta_preview == NULL) return;
+        int dx = (int)(pt.x - kb->space_anchor_x);
+        while (dx >= KB_SPACE_STEP_PX) {
+            uint32_t prev = lv_textarea_get_cursor_pos(kb->ta_preview);
+            lv_textarea_cursor_right(kb->ta_preview);
+            if (lv_textarea_get_cursor_pos(kb->ta_preview) != prev) {
+                knobby_haptics_play(HAPTIC_TICK);
+            }
+            kb->space_anchor_x += KB_SPACE_STEP_PX;
+            dx -= KB_SPACE_STEP_PX;
+        }
+        while (dx <= -KB_SPACE_STEP_PX) {
+            uint32_t prev = lv_textarea_get_cursor_pos(kb->ta_preview);
+            lv_textarea_cursor_left(kb->ta_preview);
+            if (lv_textarea_get_cursor_pos(kb->ta_preview) != prev) {
+                knobby_haptics_play(HAPTIC_TICK);
+            }
+            kb->space_anchor_x -= KB_SPACE_STEP_PX;
+            dx += KB_SPACE_STEP_PX;
+        }
+    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+        kb_space_end_slide(kb);
+    } else if (code == LV_EVENT_CLICKED) {
+        if (kb->suppress_space_click) {
+            kb->suppress_space_click = false;
+            return;
+        }
+        if (kb->on_char != NULL) {
+            kb->on_char(' ', kb->user_data);
+        }
+    }
+}
+
+static void cb_kb_gesture(lv_event_t *e)
+{
+    knobby_kb_t *kb = (knobby_kb_t *)lv_event_get_user_data(e);
+    if (kb == NULL || kb->space_held || kb->space_sliding) return;
     lv_indev_t *indev = lv_indev_get_act();
     if (indev == NULL) return;
     lv_dir_t dir = lv_indev_get_gesture_dir(indev);
@@ -130,10 +263,6 @@ static void cb_kb_char(lv_event_t *e)
     int code = (int)(intptr_t)lv_obj_get_user_data(btn);
     if (kb == NULL || kb->on_char == NULL) return;
 
-    if (code == -1) {
-        kb->on_char(' ', kb->user_data);
-        return;
-    }
     int r = code / KNOBBY_KB_MAX_COLS;
     int c = code % KNOBBY_KB_MAX_COLS;
     if (r < 0 || r >= KNOBBY_KB_ROWS || c < 0 || c >= kb_row_counts[r]) return;
@@ -157,6 +286,7 @@ static void cb_kb_clear(lv_event_t *e)
         kb->on_clear(kb->user_data);
     } else if (kb->on_bksp != NULL) {
         /* Fallback if caller didn't register on_clear */
+        knobby_kb_set_cursor(kb, LV_TEXTAREA_CURSOR_LAST);
         for (int i = 0; i < 64; i++) kb->on_bksp(kb->user_data);
     }
     knobby_kb_set_text(kb, "");
@@ -207,7 +337,7 @@ knobby_kb_t *knobby_kb_create(lv_obj_t *parent, lv_coord_t y_offset,
     lv_obj_clear_flag(kb->root, LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_add_event_cb(kb->root, cb_kb_gesture, LV_EVENT_GESTURE, kb);
 
-    /* Top text preview bar (y=40, w=228, h=38) with 'X' clear button at right end */
+    /* Top text preview bar (y=40, w=228, h=38) with live cursor textarea + 'X' clear button */
     kb->top_bar = lv_obj_create(kb->root);
     lv_obj_remove_style_all(kb->top_bar);
     lv_obj_set_size(kb->top_bar, 228, 38);
@@ -216,13 +346,35 @@ knobby_kb_t *knobby_kb_create(lv_obj_t *parent, lv_coord_t y_offset,
     lv_obj_clear_flag(kb->top_bar, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(kb->top_bar, LV_OBJ_FLAG_GESTURE_BUBBLE);
 
-    kb->lbl_preview = lv_label_create(kb->top_bar);
-    lv_label_set_text(kb->lbl_preview, kb->placeholder);
-    lv_label_set_long_mode(kb->lbl_preview, LV_LABEL_LONG_CLIP);
-    lv_obj_set_width(kb->lbl_preview, 178);
-    lv_obj_set_style_text_color(kb->lbl_preview, lv_color_hex(FF6_SUBTEXT), 0);
-    lv_obj_set_style_text_font(kb->lbl_preview, &lv_font_montserrat_16, 0);
-    lv_obj_align(kb->lbl_preview, LV_ALIGN_LEFT_MID, 10, 0);
+    kb->ta_preview = lv_textarea_create(kb->top_bar);
+    lv_obj_remove_style_all(kb->ta_preview);
+    lv_textarea_set_one_line(kb->ta_preview, true);
+    lv_textarea_set_cursor_click_pos(kb->ta_preview, true);
+    lv_textarea_set_placeholder_text(kb->ta_preview, kb->placeholder);
+    lv_textarea_set_text(kb->ta_preview, "");
+    lv_obj_set_size(kb->ta_preview, 184, 30);
+    lv_obj_align(kb->ta_preview, LV_ALIGN_LEFT_MID, 6, 0);
+    lv_obj_set_style_bg_opa(kb->ta_preview, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(kb->ta_preview, 0, 0);
+    lv_obj_set_style_pad_left(kb->ta_preview, 5, 0);
+    lv_obj_set_style_pad_right(kb->ta_preview, 4, 0);
+    lv_obj_set_style_pad_top(kb->ta_preview, 5, 0);
+    lv_obj_set_style_pad_bottom(kb->ta_preview, 4, 0);
+    lv_obj_set_style_text_color(kb->ta_preview, lv_color_hex(FF6_TEXT), 0);
+    lv_obj_set_style_text_font(kb->ta_preview, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(kb->ta_preview, lv_color_hex(FF6_SUBTEXT), LV_PART_TEXTAREA_PLACEHOLDER);
+    lv_obj_set_style_text_font(kb->ta_preview, &lv_font_montserrat_16, LV_PART_TEXTAREA_PLACEHOLDER);
+    /* Crisp vertical cyan cursor bar (blink enabled only while keyboard is visible) */
+    lv_obj_set_style_bg_opa(kb->ta_preview, LV_OPA_TRANSP, LV_PART_CURSOR);
+    lv_obj_set_style_border_side(kb->ta_preview, LV_BORDER_SIDE_LEFT, LV_PART_CURSOR);
+    lv_obj_set_style_border_width(kb->ta_preview, 2, LV_PART_CURSOR);
+    lv_obj_set_style_border_color(kb->ta_preview, lv_color_hex(FF6_CYAN), LV_PART_CURSOR);
+    lv_obj_set_style_border_opa(kb->ta_preview, LV_OPA_COVER, LV_PART_CURSOR);
+    lv_obj_set_style_pad_all(kb->ta_preview, 0, LV_PART_CURSOR);
+    lv_obj_set_style_pad_left(kb->ta_preview, -1, LV_PART_CURSOR);
+    lv_obj_set_scrollbar_mode(kb->ta_preview, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_add_flag(kb->ta_preview, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    kb_set_cursor_style(kb, 0, FF6_CYAN);
 
     kb->btn_clear = lv_btn_create(kb->top_bar);
     lv_obj_remove_style_all(kb->btn_clear);
@@ -280,18 +432,34 @@ knobby_kb_t *knobby_kb_create(lv_obj_t *parent, lv_coord_t y_offset,
         }
     }
 
-    /* Row 4 (y=242): [Space] [Bksp] [Action] — no numbers/symbols buttons! */
+    /* Row 4 (y=242): [Space (Hold+Slide)] [Bksp] [Action] */
     {
         lv_coord_t y4 = 242;
         lv_obj_t *l;
 
-        lv_obj_t *bsp = make_kb_btn(kb->root, 106, 36, 57, y4, cb_kb_char, kb);
-        lv_obj_set_user_data(bsp, (void *)(intptr_t)-1);
-        l = lv_label_create(bsp);
-        lv_label_set_text(l, "Space");
-        lv_obj_set_style_text_color(l, lv_color_hex(FF6_TEXT), 0);
-        lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
-        lv_obj_center(l);
+        /* Keep PRESS_LOCK enabled & disable GESTURE_BUBBLE on Spacebar so holding
+           and sliding horizontally smoothly moves the cursor across the whole width
+           without accidentally triggering the Swipe -> 123 mode gesture. */
+        kb->btn_space = lv_btn_create(kb->root);
+        lv_obj_remove_style_all(kb->btn_space);
+        lv_obj_add_flag(kb->btn_space, LV_OBJ_FLAG_PRESS_LOCK);
+        lv_obj_clear_flag(kb->btn_space, LV_OBJ_FLAG_GESTURE_BUBBLE);
+        lv_obj_set_size(kb->btn_space, 106, 36);
+        lv_obj_set_pos(kb->btn_space, 57, y4);
+        ff6_style_btn(kb->btn_space, 3);
+        lv_obj_set_style_border_width(kb->btn_space, 1, 0);
+        lv_obj_add_event_cb(kb->btn_space, cb_kb_space_event, LV_EVENT_PRESSED, kb);
+        lv_obj_add_event_cb(kb->btn_space, cb_kb_space_event, LV_EVENT_LONG_PRESSED, kb);
+        lv_obj_add_event_cb(kb->btn_space, cb_kb_space_event, LV_EVENT_PRESSING, kb);
+        lv_obj_add_event_cb(kb->btn_space, cb_kb_space_event, LV_EVENT_RELEASED, kb);
+        lv_obj_add_event_cb(kb->btn_space, cb_kb_space_event, LV_EVENT_PRESS_LOST, kb);
+        lv_obj_add_event_cb(kb->btn_space, cb_kb_space_event, LV_EVENT_CLICKED, kb);
+
+        kb->lbl_space = lv_label_create(kb->btn_space);
+        lv_label_set_text(kb->lbl_space, "Space");
+        lv_obj_set_style_text_color(kb->lbl_space, lv_color_hex(FF6_TEXT), 0);
+        lv_obj_set_style_text_font(kb->lbl_space, &lv_font_montserrat_14, 0);
+        lv_obj_center(kb->lbl_space);
 
         lv_obj_t *bbk = make_kb_btn(kb->root, 52, 36, 169, y4, cb_kb_bksp, kb);
         l = lv_label_create(bbk);
@@ -336,23 +504,23 @@ void knobby_kb_set_callbacks(knobby_kb_t *kb,
 
 void knobby_kb_set_text(knobby_kb_t *kb, const char *text)
 {
-    if (kb == NULL || kb->lbl_preview == NULL) return;
-    if (text != NULL && text[0] != '\0') {
-        /* Show the trailing part if very long so newly typed chars stay visible */
-        size_t len = strlen(text);
-        const char *shown = (len > 18) ? (text + len - 18) : text;
-        lv_label_set_text(kb->lbl_preview, shown);
-        lv_obj_set_style_text_color(kb->lbl_preview, lv_color_hex(FF6_TEXT), 0);
-    } else {
-        lv_label_set_text(kb->lbl_preview, kb->placeholder);
-        lv_obj_set_style_text_color(kb->lbl_preview, lv_color_hex(FF6_SUBTEXT), 0);
+    if (kb == NULL || kb->ta_preview == NULL) return;
+    const char *safe = (text != NULL) ? text : "";
+    const char *cur = lv_textarea_get_text(kb->ta_preview);
+    if (cur != NULL && strcmp(cur, safe) == 0) {
+        return; /* Preserve existing cursor position when text is unchanged */
     }
+    lv_textarea_set_text(kb->ta_preview, safe);
+    lv_textarea_set_cursor_pos(kb->ta_preview, LV_TEXTAREA_CURSOR_LAST);
 }
 
 void knobby_kb_set_placeholder(knobby_kb_t *kb, const char *placeholder)
 {
     if (kb == NULL || placeholder == NULL) return;
     snprintf(kb->placeholder, sizeof(kb->placeholder), "%s", placeholder);
+    if (kb->ta_preview != NULL) {
+        lv_textarea_set_placeholder_text(kb->ta_preview, kb->placeholder);
+    }
 }
 
 void knobby_kb_set_action_label(knobby_kb_t *kb, const char *label)
@@ -367,8 +535,13 @@ void knobby_kb_set_visible(knobby_kb_t *kb, bool visible)
     if (visible) {
         lv_obj_clear_flag(kb->root, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(kb->root);
+        kb_set_cursor_style(kb, KB_CURSOR_BLINK_MS, FF6_CYAN);
     } else {
+        kb_space_end_slide(kb);
+        kb->suppress_space_click = false;
         lv_obj_add_flag(kb->root, LV_OBJ_FLAG_HIDDEN);
+        /* Stop cursor blink animation while hidden so light-sleep isn't woken */
+        kb_set_cursor_style(kb, 0, FF6_CYAN);
     }
 }
 
@@ -376,4 +549,55 @@ bool knobby_kb_is_visible(const knobby_kb_t *kb)
 {
     if (kb == NULL || kb->root == NULL) return false;
     return !lv_obj_has_flag(kb->root, LV_OBJ_FLAG_HIDDEN);
+}
+
+int knobby_kb_get_cursor(const knobby_kb_t *kb)
+{
+    if (kb == NULL || kb->ta_preview == NULL) return 0;
+    return (int)lv_textarea_get_cursor_pos(kb->ta_preview);
+}
+
+void knobby_kb_set_cursor(knobby_kb_t *kb, int pos)
+{
+    if (kb == NULL || kb->ta_preview == NULL) return;
+    lv_textarea_set_cursor_pos(kb->ta_preview, (int32_t)pos);
+}
+
+bool knobby_kb_insert_char(knobby_kb_t *kb, char *buf, size_t cap, char ch)
+{
+    if (buf == NULL || cap < 2) return false;
+    size_t len = strlen(buf);
+    if (len + 1 >= cap) return false;
+
+    int cur = (kb != NULL) ? knobby_kb_get_cursor(kb) : (int)len;
+    if (cur < 0) cur = 0;
+    if ((size_t)cur > len) cur = (int)len;
+
+    memmove(buf + cur + 1, buf + cur, len - (size_t)cur + 1);
+    buf[cur] = ch;
+
+    if (kb != NULL && kb->ta_preview != NULL) {
+        lv_textarea_set_text(kb->ta_preview, buf);
+        lv_textarea_set_cursor_pos(kb->ta_preview, (int32_t)(cur + 1));
+    }
+    return true;
+}
+
+bool knobby_kb_backspace(knobby_kb_t *kb, char *buf)
+{
+    if (buf == NULL) return false;
+    size_t len = strlen(buf);
+    if (len == 0) return false;
+
+    int cur = (kb != NULL) ? knobby_kb_get_cursor(kb) : (int)len;
+    if (cur <= 0) return false;
+    if ((size_t)cur > len) cur = (int)len;
+
+    memmove(buf + cur - 1, buf + cur, len - (size_t)cur + 1);
+
+    if (kb != NULL && kb->ta_preview != NULL) {
+        lv_textarea_set_text(kb->ta_preview, buf);
+        lv_textarea_set_cursor_pos(kb->ta_preview, (int32_t)(cur - 1));
+    }
+    return true;
 }
