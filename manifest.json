@@ -1,6 +1,6 @@
 {
-  "version": 64,
-  "label": "v0.64",
-  "notes": "Add 60-bit randomized unique MatchIDs (M-XXXX-XXXX-XXXX, 1.15 quintillion variations) with seamless two-way multi-device Google Sheets sync, plus rotary knob cursor control while typing in any text box",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.64/rotary-life-counter.bin"
+  "version": 65,
+  "label": "v0.65",
+  "notes": "Replace seat player name text box with large Load Profile and + New Profile buttons in Match Setup Seat Editor, starting new profiles blank and preventing default P1-P6 names from being saved as profiles",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.65/rotary-life-counter.bin"
 }

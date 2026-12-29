@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.64** (`KNOBBY_FW_VERSION_NUM 64`, `KNOBBY_FW_VERSION "v0.64"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.65** (`KNOBBY_FW_VERSION_NUM 65`, `KNOBBY_FW_VERSION "v0.65"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: 60-bit random `M-XXXX-XXXX-XXXX` MatchIDs + two-way multi-device sync + legacy dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -219,6 +219,8 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.65**:
+  - **Seat Editor `Load Profile` & `+ New Profile` Buttons (`knobby/src/mods/mtg/profiles.c`):** Replaced Row 1 of `screen_seat_editor` (`[Name: P1]` text box + small Load button) with two large, easy-to-tap `126×38 px` buttons side by side: **`Load Profile`** (blue) and **`+ New Profile`** (gold). Tapping `+ New Profile` opens the shared keyboard starting completely empty (`"New player name..."` placeholder, `"Save"` action button) and trims/validates the input before creating and assigning the profile; tapping `Save` on an empty or generic default name (`P1`–`P99`, `Player 1`–`Player 99`) is rejected (`Enter a real player name`) without modifying the seat. Guarded `save_current_seat_profile()` with `is_default_player_name()` so default seat placeholders can never be saved into `db.profiles[]` from any code path, and updated the top bar (`lbl_editor_title`) with clean ellipsis bounds so assigned player names render in cyan without overlapping `<` or `Done`.
 - **v0.64**:
   - **60-Bit Randomized Unique MatchIDs & Multi-Device Two-Way Sync (`knobby/src/mods/mtg/profiles.h/.c`, `google_sheets_sync.gs`):** Replaced deterministic `T<turns>_D<dur>` match-code matching with hardware-TRNG (`esp_random()`) 60-bit Crockford Base32 MatchIDs (`M-XXXX-XXXX-XXXX`, `32^12 = 1.15 quintillion` variations). Added seamless SPIFFS `KNB9 → KNBA` migration preserving all existing profiles/matches/turn-orders with zero data loss, persisted `db.match_ids[]` in lockstep across record/undo/delete/clear, sent `"id"` on upload, and returned trailing `|MatchID` on every `M|` sync row (fully backwards-compatible with older devices). In `google_sheets_sync.gs`, `readAllMatches_()` auto-assigns unique `M-XXXX-XXXX-XXXX` IDs to blank manual rows, `doPost()` deduplicates by exact `MatchID` so multiple devices sync cleanly even after in-Sheet edits while never collapsing two distinct games that share the same turn count and duration, and legacy pre-v0.64 rows remain safely deduplicated via `knownLegacyFps`.
   - **Rotary Knob Cursor Movement (`knobby/src/core/knobby_kb.h/.c`, `knobby/knob.c`):** Added `knobby_kb_handle_knob(dir)` wired into `knob_gui_on_knob()` so rotating the dial left/right moves the typing cursor 1 character per detent (keeping the cursor immediately visible) in every active on-screen text box across all games and settings, while releasing normal dial scrolling as soon as the keyboard is hidden.

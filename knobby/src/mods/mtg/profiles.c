@@ -1353,6 +1353,7 @@ void save_current_seat_profile(int seat)
     int slot;
     uint8_t cidx;
     if (seat < 0 || seat >= MAX_DISPLAY_PLAYERS) return;
+    if (is_default_player_name(player_names[seat])) return;
 
     slot = find_profile_by_name(player_names[seat]);
     if (slot < 0) {
@@ -3413,14 +3414,15 @@ static void kb_editor_min_cb(void *ud)
     editor_set_keyboard_visible(false);
 }
 
+static void event_editor_save_new_profile(void);
+
 static void kb_editor_action_cb(void *ud)
 {
     (void)ud;
     if (editor_field == 1) {
         event_editor_search_scryfall(NULL);
     } else {
-        editor_field = 1;
-        refresh_seat_editor_fields();
+        event_editor_save_new_profile();
     }
 }
 
@@ -5438,20 +5440,21 @@ static void refresh_seat_editor_status(const char *msg, uint32_t color_hex)
 
 static void refresh_seat_editor_fields(void)
 {
-    knobby_kb_set_placeholder(editor_kb, (editor_field == 0) ? "Player name..." : "Commander...");
+    knobby_kb_set_action_label(editor_kb, (editor_field == 0) ? "Save" : "Search");
+    knobby_kb_set_placeholder(editor_kb, (editor_field == 0) ? "New player name..." : "Commander...");
     knobby_kb_set_text(editor_kb, (editor_field == 0) ? editor_name_buf : editor_cmdr_buf);
     if (lbl_editor_title != NULL) {
-        char tbuf[24];
-        snprintf(tbuf, sizeof(tbuf), "Seat %d", editor_seat + 1);
-        lv_label_set_text(lbl_editor_title, tbuf);
-    }
-    if (lbl_editor_name != NULL && btn_editor_name != NULL) {
-        char nbuf[32];
-        snprintf(nbuf, sizeof(nbuf), "Name: %s", editor_name_buf[0] ? editor_name_buf : "...");
-        lv_label_set_text(lbl_editor_name, nbuf);
-        lv_obj_set_style_border_color(btn_editor_name,
-            lv_color_hex((editor_field == 0) ? IOS_BLUE : IOS_BORDER), 0);
-        lv_obj_set_style_border_width(btn_editor_name, (editor_field == 0) ? 2 : 1, 0);
+        char tbuf[32];
+        if (!is_default_player_name(editor_name_buf)) {
+            lv_label_set_text(lbl_editor_title, editor_name_buf);
+            lv_obj_set_style_text_color(lbl_editor_title, lv_color_hex(FF6_CYAN), 0);
+            lv_obj_set_style_text_font(lbl_editor_title, &lv_font_montserrat_14, 0);
+        } else {
+            snprintf(tbuf, sizeof(tbuf), "Seat %d", editor_seat + 1);
+            lv_label_set_text(lbl_editor_title, tbuf);
+            lv_obj_set_style_text_color(lbl_editor_title, lv_color_white(), 0);
+            lv_obj_set_style_text_font(lbl_editor_title, &lv_font_montserrat_16, 0);
+        }
     }
     if (lbl_editor_cmdr != NULL && btn_editor_cmdr != NULL) {
         char cbuf[44];
@@ -5468,8 +5471,14 @@ static void editor_set_keyboard_visible(bool show)
     editor_kb_visible = show;
     knobby_kb_set_visible(editor_kb, show);
     if (show) {
-        knobby_kb_set_placeholder(editor_kb, (editor_field == 0) ? "Player name..." : "Commander...");
+        knobby_kb_set_action_label(editor_kb, (editor_field == 0) ? "Save" : "Search");
+        knobby_kb_set_placeholder(editor_kb, (editor_field == 0) ? "New player name..." : "Commander...");
         knobby_kb_set_text(editor_kb, (editor_field == 0) ? editor_name_buf : editor_cmdr_buf);
+    } else if (editor_field == 0) {
+        /* If user dismissed New Profile keyboard without saving, restore current seat name */
+        snprintf(editor_name_buf, sizeof(editor_name_buf), "%s", player_names[editor_seat]);
+        editor_field = 1;
+        refresh_seat_editor_fields();
     }
     if (editor_results_box != NULL) {
         if (show) lv_obj_add_flag(editor_results_box, LV_OBJ_FLAG_HIDDEN);
@@ -5486,7 +5495,7 @@ static void event_editor_pick_result(lv_event_t *e)
     if (idx < 0 || idx >= sf_result_count) return;
     const scryfall_result_t *r = &sf_results[idx];
 
-    if (editor_name_buf[0] != '\0') {
+    if (!is_default_player_name(editor_name_buf)) {
         snprintf(player_names[editor_seat], sizeof(player_names[editor_seat]), "%s", editor_name_buf);
         net_sync_commit_names();
     }
@@ -5500,7 +5509,7 @@ static void event_editor_pick_preset_fallback(lv_event_t *e)
 {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
     if (idx < 0 || idx >= CMDR_PRESET_COUNT) return;
-    if (editor_name_buf[0] != '\0') {
+    if (!is_default_player_name(editor_name_buf)) {
         snprintf(player_names[editor_seat], sizeof(player_names[editor_seat]), "%s", editor_name_buf);
         net_sync_commit_names();
     }
@@ -5548,13 +5557,13 @@ static void refresh_editor_results_list(void)
         return;
     }
 
-    /* No random preset list: show a clean prompt until the user searches Scryfall */
+    /* Clean prompt until the user searches Scryfall */
     lv_obj_t *empty = lv_label_create(editor_results_box);
-    lv_label_set_text(empty, "Tap Cmdr to search Scryfall\nor tap Load Profile.");
+    lv_label_set_text(empty, "Load or create a profile above,\nor tap Cmdr to search Scryfall.");
     lv_obj_set_style_text_color(empty, lv_color_hex(IOS_SUBTEXT), 0);
     lv_obj_set_style_text_font(empty, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_align(empty, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(empty, LV_ALIGN_TOP_MID, 0, 26);
+    lv_obj_align(empty, LV_ALIGN_TOP_MID, 0, 22);
 }
 
 static void event_editor_kb_toggle(lv_event_t *e)
@@ -5562,8 +5571,12 @@ static void event_editor_kb_toggle(lv_event_t *e)
     (void)e;
     if (editor_kb_visible) {
         refresh_editor_results_list();
+        editor_set_keyboard_visible(false);
+    } else {
+        editor_field = 1;
+        refresh_seat_editor_fields();
+        editor_set_keyboard_visible(true);
     }
-    editor_set_keyboard_visible(!editor_kb_visible);
 }
 
 static void event_editor_focus_field(lv_event_t *e)
@@ -5571,6 +5584,48 @@ static void event_editor_focus_field(lv_event_t *e)
     editor_field = (int)(intptr_t)lv_event_get_user_data(e);
     refresh_seat_editor_fields();
     editor_set_keyboard_visible(true);
+}
+
+static void event_editor_create_profile(lv_event_t *e)
+{
+    (void)e;
+    editor_field = 0;
+    editor_name_buf[0] = '\0'; /* Always start empty so P1..P6 can never be saved by accident */
+    refresh_seat_editor_fields();
+    editor_set_keyboard_visible(true);
+}
+
+static void event_editor_save_new_profile(void)
+{
+    /* Trim leading/trailing spaces */
+    char *s = editor_name_buf;
+    while (*s == ' ' || *s == '\t') s++;
+    if (s != editor_name_buf) memmove(editor_name_buf, s, strlen(s) + 1);
+    size_t len = strlen(editor_name_buf);
+    while (len > 0 && (editor_name_buf[len - 1] == ' ' || editor_name_buf[len - 1] == '\t')) {
+        editor_name_buf[--len] = '\0';
+    }
+
+    if (is_default_player_name(editor_name_buf)) {
+        snprintf(editor_name_buf, sizeof(editor_name_buf), "%s", player_names[editor_seat]);
+        editor_field = 1;
+        editor_set_keyboard_visible(false);
+        refresh_seat_editor_fields();
+        refresh_seat_editor_status("Enter a real player name", IOS_ORANGE);
+        return;
+    }
+
+    snprintf(player_names[editor_seat], sizeof(player_names[editor_seat]), "%s", editor_name_buf);
+    net_sync_commit_names();
+    save_current_seat_profile(editor_seat);
+    editor_field = 1;
+    editor_set_keyboard_visible(false);
+    refresh_seat_editor_fields();
+    {
+        char ok_msg[40];
+        snprintf(ok_msg, sizeof(ok_msg), LV_SYMBOL_OK " Saved: %s", player_names[editor_seat]);
+        refresh_seat_editor_status(ok_msg, IOS_GREEN);
+    }
 }
 
 static void event_editor_key_tap(lv_event_t *e)
@@ -5633,7 +5688,7 @@ static void event_editor_open_profiles(lv_event_t *e)
 static void event_editor_search_scryfall(lv_event_t *e)
 {
     (void)e;
-    if (editor_name_buf[0] != '\0') {
+    if (!is_default_player_name(editor_name_buf)) {
         snprintf(player_names[editor_seat], sizeof(player_names[editor_seat]), "%s", editor_name_buf);
     }
     if (editor_cmdr_buf[0] == '\0') {
@@ -5650,7 +5705,7 @@ static void event_editor_search_scryfall(lv_event_t *e)
 static void event_editor_done(lv_event_t *e)
 {
     (void)e;
-    if (editor_name_buf[0] != '\0') {
+    if (!is_default_player_name(editor_name_buf)) {
         snprintf(player_names[editor_seat], sizeof(player_names[editor_seat]), "%s", editor_name_buf);
         net_sync_commit_names();
     }
@@ -5659,7 +5714,7 @@ static void event_editor_done(lv_event_t *e)
         set_seat_commander(editor_seat, editor_cmdr_buf, cidx, true);
     } else if (editor_cmdr_buf[0] == '\0' && player_commanders[editor_seat][0] != '\0') {
         clear_seat_commander(editor_seat);
-    } else {
+    } else if (!is_default_player_name(player_names[editor_seat])) {
         save_current_seat_profile(editor_seat);
     }
     open_table_setup_screen();
@@ -5670,7 +5725,7 @@ void open_seat_editor(int seat)
     if (seat < 0 || seat >= MAX_DISPLAY_PLAYERS) return;
     editor_seat = seat;
     menu_player = seat;
-    editor_field = 0;
+    editor_field = 1;
     sf_result_count = 0;
     snprintf(editor_name_buf, sizeof(editor_name_buf), "%s", player_names[seat]);
     snprintf(editor_cmdr_buf, sizeof(editor_cmdr_buf), "%s", player_commanders[seat]);
@@ -5681,8 +5736,10 @@ void open_seat_editor(int seat)
         char ok_msg[48];
         snprintf(ok_msg, sizeof(ok_msg), LV_SYMBOL_OK " %s", player_commanders[seat]);
         refresh_seat_editor_status(ok_msg, IOS_GREEN);
+    } else if (is_default_player_name(player_names[seat])) {
+        refresh_seat_editor_status("Load or create a profile", IOS_SUBTEXT);
     } else {
-        refresh_seat_editor_status("Type & tap Search, or Hide KB", IOS_SUBTEXT);
+        refresh_seat_editor_status("Search a commander or Done", IOS_SUBTEXT);
     }
     load_screen_if_needed(screen_seat_editor);
 }
@@ -5908,10 +5965,13 @@ void build_match_setup_screen(void)
     lv_label_set_text(lbl_editor_title, "Seat 1");
     lv_obj_set_style_text_color(lbl_editor_title, lv_color_white(), 0);
     lv_obj_set_style_text_font(lbl_editor_title, &lv_font_montserrat_16, 0);
-    lv_obj_align(lbl_editor_title, LV_ALIGN_TOP_MID, -6, 30);
+    lv_obj_set_width(lbl_editor_title, 76);
+    lv_label_set_long_mode(lbl_editor_title, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(lbl_editor_title, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(lbl_editor_title, 138, 32);
 
     {
-        lv_obj_t *bdone = make_card_row(screen_seat_editor, 52, 30, 206, 26,
+        lv_obj_t *bdone = make_card_row(screen_seat_editor, 52, 30, 216, 26,
                                         0, event_editor_done, NULL);
         lv_obj_set_style_radius(bdone, 15, 0);
         lv_obj_set_style_bg_color(bdone, lv_color_hex(IOS_GREEN), 0);
@@ -5923,33 +5983,35 @@ void build_match_setup_screen(void)
         lv_obj_center(ld);
     }
 
-    /* Row 1: [Name Field] | [Load Profile] */
-    btn_editor_name = make_card_row(screen_seat_editor, 158, 30, 56, 62,
-                                    0, event_editor_focus_field, (void *)(intptr_t)0);
-    lv_obj_set_style_radius(btn_editor_name, 10, 0);
-    lbl_editor_name = lv_label_create(btn_editor_name);
-    lv_label_set_text(lbl_editor_name, "Name: P1");
-    lv_label_set_long_mode(lbl_editor_name, LV_LABEL_LONG_CLIP);
-    lv_obj_set_width(lbl_editor_name, 144);
-    lv_obj_set_style_text_color(lbl_editor_name, lv_color_white(), 0);
-    lv_obj_set_style_text_font(lbl_editor_name, &lv_font_montserrat_12, 0);
-    lv_obj_align(lbl_editor_name, LV_ALIGN_LEFT_MID, 8, 0);
-
+    /* Row 1: Large [Load Profile] | [+ New Profile] buttons */
+    btn_editor_name = NULL;
+    lbl_editor_name = NULL;
     {
-        lv_obj_t *bprof = make_card_row(screen_seat_editor, 86, 30, 218, 62,
+        lv_obj_t *bload = make_card_row(screen_seat_editor, 126, 38, 50, 62,
                                         0, event_editor_open_profiles, NULL);
-        lv_obj_set_style_radius(bprof, 10, 0);
-        lv_obj_set_style_bg_color(bprof, lv_color_hex(IOS_CARD_ELEV), 0);
-        lv_obj_set_style_border_color(bprof, lv_color_hex(IOS_BLUE), 0);
-        lv_obj_t *lp = lv_label_create(bprof);
+        lv_obj_set_style_radius(bload, 10, 0);
+        lv_obj_set_style_bg_color(bload, lv_color_hex(0x0D2B4C), 0);
+        lv_obj_set_style_border_color(bload, lv_color_hex(IOS_BLUE), 0);
+        lv_obj_t *lp = lv_label_create(bload);
         lv_label_set_text(lp, "Load Profile");
         lv_obj_set_style_text_color(lp, lv_color_hex(IOS_BLUE), 0);
-        lv_obj_set_style_text_font(lp, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_font(lp, &lv_font_montserrat_14, 0);
         lv_obj_center(lp);
+
+        lv_obj_t *bnew = make_card_row(screen_seat_editor, 126, 38, 184, 62,
+                                       0, event_editor_create_profile, NULL);
+        lv_obj_set_style_radius(bnew, 10, 0);
+        lv_obj_set_style_bg_color(bnew, lv_color_hex(0x3A2E0A), 0);
+        lv_obj_set_style_border_color(bnew, lv_color_hex(IOS_GOLD), 0);
+        lv_obj_t *ln = lv_label_create(bnew);
+        lv_label_set_text(ln, LV_SYMBOL_PLUS " New Profile");
+        lv_obj_set_style_text_color(ln, lv_color_hex(IOS_GOLD), 0);
+        lv_obj_set_style_text_font(ln, &lv_font_montserrat_14, 0);
+        lv_obj_center(ln);
     }
 
     /* Row 2: [Commander Field] | [Search Scryfall] */
-    btn_editor_cmdr = make_card_row(screen_seat_editor, 180, 30, 50, 96,
+    btn_editor_cmdr = make_card_row(screen_seat_editor, 180, 30, 50, 106,
                                     0, event_editor_focus_field, (void *)(intptr_t)1);
     lv_obj_set_style_radius(btn_editor_cmdr, 10, 0);
     lbl_editor_cmdr = lv_label_create(btn_editor_cmdr);
@@ -5961,7 +6023,7 @@ void build_match_setup_screen(void)
     lv_obj_align(lbl_editor_cmdr, LV_ALIGN_LEFT_MID, 8, 0);
 
     {
-        lv_obj_t *bsrc = make_card_row(screen_seat_editor, 76, 30, 234, 96,
+        lv_obj_t *bsrc = make_card_row(screen_seat_editor, 76, 30, 234, 106,
                                        0, event_editor_search_scryfall, NULL);
         lv_obj_set_style_radius(bsrc, 10, 0);
         lv_obj_set_style_bg_color(bsrc, lv_color_hex(0x281B47), 0);
@@ -5975,14 +6037,14 @@ void build_match_setup_screen(void)
 
     /* Row 3: [Live Status] | [Hide KB / Show KB] */
     lbl_editor_status = lv_label_create(screen_seat_editor);
-    lv_label_set_text(lbl_editor_status, "Type & tap Search");
+    lv_label_set_text(lbl_editor_status, "Load or create a profile");
     lv_label_set_long_mode(lbl_editor_status, LV_LABEL_LONG_CLIP);
     lv_obj_set_width(lbl_editor_status, 182);
     lv_obj_set_style_text_color(lbl_editor_status, lv_color_hex(IOS_SUBTEXT), 0);
     lv_obj_set_style_text_font(lbl_editor_status, &lv_font_montserrat_12, 0);
-    lv_obj_set_pos(lbl_editor_status, 52, 134);
+    lv_obj_set_pos(lbl_editor_status, 52, 144);
 
-    btn_editor_kb_toggle = make_card_row(screen_seat_editor, 66, 24, 240, 130,
+    btn_editor_kb_toggle = make_card_row(screen_seat_editor, 66, 24, 240, 140,
                                          0, event_editor_kb_toggle, NULL);
     lv_obj_set_style_radius(btn_editor_kb_toggle, 12, 0);
     lv_obj_set_style_bg_color(btn_editor_kb_toggle, lv_color_hex(IOS_CARD_ELEV), 0);
@@ -6002,8 +6064,8 @@ void build_match_setup_screen(void)
 
     /* Scrollable Scryfall Multi-Result Commander List (shown when keyboard hidden) */
     editor_results_box = lv_obj_create(screen_seat_editor);
-    lv_obj_set_size(editor_results_box, 236, 146);
-    lv_obj_set_pos(editor_results_box, 62, 158);
+    lv_obj_set_size(editor_results_box, 236, 140);
+    lv_obj_set_pos(editor_results_box, 62, 168);
     lv_obj_set_style_bg_opa(editor_results_box, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(editor_results_box, 0, 0);
     lv_obj_set_style_pad_all(editor_results_box, 0, 0);
