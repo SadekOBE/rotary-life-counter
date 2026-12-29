@@ -4,6 +4,7 @@
 #include "src/core/intro.h"
 #include "src/core/settings.h"
 #include "src/core/welcome.h"
+#include "src/core/knobby_kb.h"
 #include "src/core/game_registry.h"
 #include "src/mods/mtg/profiles.h" /* screen_wifi_setup (shared Wi-Fi setup screen) */
 #include "knobby_haptics.h"
@@ -434,6 +435,11 @@ static void handle_knob_event(knob_event_t k)
     }
 
     if (scr == screen_intro) {
+        return;
+    }
+
+    /* When an on-screen keyboard is open on the current screen, rotating the knob moves the cursor */
+    if (knobby_kb_handle_knob(dir)) {
         return;
     }
 

@@ -69,4 +69,8 @@ void knobby_kb_set_cursor(knobby_kb_t *kb, int pos);
 bool knobby_kb_insert_char(knobby_kb_t *kb, char *buf, size_t cap, char ch);
 bool knobby_kb_backspace(knobby_kb_t *kb, char *buf);
 
+/* Moves the active visible keyboard's cursor left/right on rotary dial turn.
+   Returns true if an on-screen keyboard is currently active and consumed the turn. */
+bool knobby_kb_handle_knob(int dir);
+
 #endif /* _KNOBBY_KB_H */

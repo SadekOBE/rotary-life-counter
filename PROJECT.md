@@ -9,8 +9,8 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.63** (`KNOBBY_FW_VERSION_NUM 63`, `KNOBBY_FW_VERSION "v0.63"` in `knobby/knobby_ota.h`) |
-| **Google Sheets Script** | `google_sheets_sync.gs` (latest: match-code dedup before `_W` + canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
+| **Current Firmware** | **v0.64** (`KNOBBY_FW_VERSION_NUM 64`, `KNOBBY_FW_VERSION "v0.64"` in `knobby/knobby_ota.h`) |
+| **Google Sheets Script** | `google_sheets_sync.gs` (latest: 60-bit random `M-XXXX-XXXX-XXXX` MatchIDs + two-way multi-device sync + legacy dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
 | **OTA Release Binary** | `rotary-life-counter.bin` |
@@ -219,6 +219,9 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.64**:
+  - **60-Bit Randomized Unique MatchIDs & Multi-Device Two-Way Sync (`knobby/src/mods/mtg/profiles.h/.c`, `google_sheets_sync.gs`):** Replaced deterministic `T<turns>_D<dur>` match-code matching with hardware-TRNG (`esp_random()`) 60-bit Crockford Base32 MatchIDs (`M-XXXX-XXXX-XXXX`, `32^12 = 1.15 quintillion` variations). Added seamless SPIFFS `KNB9 → KNBA` migration preserving all existing profiles/matches/turn-orders with zero data loss, persisted `db.match_ids[]` in lockstep across record/undo/delete/clear, sent `"id"` on upload, and returned trailing `|MatchID` on every `M|` sync row (fully backwards-compatible with older devices). In `google_sheets_sync.gs`, `readAllMatches_()` auto-assigns unique `M-XXXX-XXXX-XXXX` IDs to blank manual rows, `doPost()` deduplicates by exact `MatchID` so multiple devices sync cleanly even after in-Sheet edits while never collapsing two distinct games that share the same turn count and duration, and legacy pre-v0.64 rows remain safely deduplicated via `knownLegacyFps`.
+  - **Rotary Knob Cursor Movement (`knobby/src/core/knobby_kb.h/.c`, `knobby/knob.c`):** Added `knobby_kb_handle_knob(dir)` wired into `knob_gui_on_knob()` so rotating the dial left/right moves the typing cursor 1 character per detent (keeping the cursor immediately visible) in every active on-screen text box across all games and settings, while releasing normal dial scrolling as soon as the keyboard is hidden.
 - **v0.63**:
   - **OTA-First Boot Sequence & Sync Gate (`knobby/src/mods/mtg/profiles.h/.c`, `knobby/src/core/welcome.c`, `sim/`):** Reordered boot startup so once a known Wi-Fi network connects, the device checks for firmware updates **first** (`BOOT_SYNC_OTA` at 35%) before syncing Google Sheets or precaching art. If no update is available, it proceeds to `Syncing stats...` → `Caching art` → `Synced!`; if a newer firmware is available, it skips syncing and enters `BOOT_SYNC_UPDATE_REQUIRED` (amber clickable `Update to sync!` pill + persistent top `Update v0.XX!` badge) and blocks manual Sheets sync (`Update firmware to sync`) until the device is updated to the latest firmware. Powers Wi-Fi off once idle to preserve light sleep.
 - **v0.62**:

@@ -1,6 +1,6 @@
 {
-  "version": 63,
-  "label": "v0.63",
-  "notes": "Reorder boot startup sequence to check for firmware updates immediately after connecting to Wi-Fi and hold Google Sheets sync until the device is on the latest firmware",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.63/rotary-life-counter.bin"
+  "version": 64,
+  "label": "v0.64",
+  "notes": "Add 60-bit randomized unique MatchIDs (M-XXXX-XXXX-XXXX, 1.15 quintillion variations) with seamless two-way multi-device Google Sheets sync, plus rotary knob cursor control while typing in any text box",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.64/rotary-life-counter.bin"
 }

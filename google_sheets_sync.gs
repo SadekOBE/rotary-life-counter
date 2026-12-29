@@ -114,42 +114,53 @@ function isGenericPlayerName_(name) {
   return false;
 }
 
-function makeMatchId_(m) {
+var MATCH_ID_ALPHABET_ = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+var RANDOM_MATCH_ID_RE_ = /^M-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/i;
+
+function isRandomMatchId_(id) {
+  var s = cleanField_(id);
+  return s ? RANDOM_MATCH_ID_RE_.test(s) : false;
+}
+
+function normalizeMatchId_(id) {
+  var s = cleanField_(id);
+  if (!s) return "";
+  return isRandomMatchId_(s) ? s.toUpperCase() : s;
+}
+
+/**
+ * Generates a unique 60-bit random Crockford Base32 MatchID ("M-XXXX-XXXX-XXXX",
+ * 32^12 = 1.15 quintillion variations) matching the ESP32-S3 firmware format.
+ */
+function generateRandomMatchId_(existingIds) {
+  for (var attempt = 0; attempt < 16; attempt++) {
+    var chars = [];
+    for (var i = 0; i < 12; i++) {
+      chars.push(MATCH_ID_ALPHABET_.charAt(Math.floor(Math.random() * 32)));
+    }
+    var id = "M-" + chars.slice(0, 4).join("") + "-" +
+             chars.slice(4, 8).join("") + "-" +
+             chars.slice(8, 12).join("");
+    if (!existingIds || !existingIds[id]) {
+      return id;
+    }
+  }
+  return "M-" + String(Date.now()).slice(-12);
+}
+
+/**
+ * Legacy deterministic MatchID format used before v0.64, retained only for
+ * backwards-compatible deduplication against older devices and legacy Sheet rows.
+ */
+function makeLegacyMatchId_(m) {
   var plist = m.players.map(function(p) { return p.toLowerCase(); }).join(",");
   return "T" + m.turns + "_D" + m.duration_sec + "_W" + m.winner.toLowerCase() + "_P" + plist;
 }
 
 /**
- * Extracts the match code before "_W" (Winner) from MatchID, e.g. "T7_D4593"
- * from "T7_D4593_Wwalid_Posama,reef,saleh,walid", or computes "T<turns>_D<dur>"
- * when MatchID is blank. Returns "" for untimed manual rows (duration_sec === 0)
- * so separate untimed manual entries are not falsely collapsed.
- */
-function extractMatchCode_(m) {
-  if (!m) return "";
-  var id = cleanField_(m.id);
-  if (id) {
-    var wIdx = id.indexOf("_W");
-    if (wIdx === -1) wIdx = id.indexOf("_w");
-    if (wIdx > 0) {
-      var prefix = id.substring(0, wIdx).trim().toUpperCase();
-      if (prefix && !/_D0$/i.test(prefix)) {
-        return prefix;
-      }
-      return "";
-    }
-  }
-  if (m.duration_sec > 0) {
-    return "T" + (parseInt(m.turns, 10) || 1) + "_D" + m.duration_sec;
-  }
-  return "";
-}
-
-/**
- * Canonical seat-order-independent fingerprint for deduplicating matches that
- * share the exact same duration, winner, and players + commanders.
- * If duration is 0 (e.g., manual entry without a timer), also includes turns + date
- * so distinct undated/untimed entries are not collapsed.
+ * Canonical seat-order-independent fingerprint for deduplicating legacy matches
+ * (without random MatchIDs) that share the exact same duration, winner, and
+ * players + commanders.
  */
 function makeMatchFingerprint_(m) {
   var pairs = [];
@@ -199,7 +210,7 @@ function parseMatchRow_(row) {
   var turns = parseInt(row[2], 10) || 1;
   var dur = parseDurationToSec_(row[3]);
   return {
-    id: cleanField_(row[0]),
+    id: normalizeMatchId_(row[0]),
     date: row[1] ? String(row[1]) : "",
     turns: turns,
     duration_sec: dur,
@@ -252,6 +263,7 @@ function scoreMatchCompleteness_(m) {
   }
   if (m.date) score += 1;
   if (m.winner_cmdr) score += 1;
+  if (isRandomMatchId_(m.id)) score += 2;
   if (m.players) {
     for (var p = 0; p < m.players.length; p++) {
       if (!isGenericPlayerName_(m.players[p])) score += 2;
@@ -263,18 +275,20 @@ function scoreMatchCompleteness_(m) {
 
 /**
  * Removes invalid matches (winner or winning commander not actually in the game)
- * and duplicate rows (matching match code before "_W", exact MatchID, or
- * canonical fingerprint). For duplicates, keeps the most complete row (preferring
- * real player names, commanders, and Turn Order populated).
+ * and duplicate rows:
+ * - Always deduplicates rows sharing the exact same MatchID.
+ * - For legacy rows without random M-XXXX-XXXX-XXXX MatchIDs, also deduplicates
+ *   by canonical fingerprint (duration + winner + players/commanders).
+ * - Distinct random MatchIDs are NEVER collapsed together even if two games
+ *   share the same turn count and duration.
  */
 function cleanMatchesSheet_(sh) {
   var lastRow = sh.getLastRow();
   if (lastRow < 2) return { duplicates: 0, invalid: 0 };
   var vals = sh.getRange(2, 1, lastRow - 1, MATCH_HEADERS.length).getValues();
 
-  var keptByCode = {};
-  var keptByFp = {};
   var keptById = {};
+  var keptByLegacyFp = {};
   var deleteSet = {};
   var dupCount = 0;
   var invalidCount = 0;
@@ -288,28 +302,26 @@ function cleanMatchesSheet_(sh) {
       invalidCount++;
       continue;
     }
-    var mid = m.id || makeMatchId_(m);
+    var hasRandId = isRandomMatchId_(m.id);
+    var mid = m.id || makeLegacyMatchId_(m);
     var fp = makeMatchFingerprint_(m);
-    var code = extractMatchCode_(m);
     var sc = scoreMatchCompleteness_(m);
 
-    var prev = (code && keptByCode[code]) || keptByFp[fp] || keptById[mid];
+    var prev = keptById[mid] || (!hasRandId ? keptByLegacyFp[fp] : null);
     if (prev) {
       dupCount++;
       if (sc > prev.score) {
         deleteSet[prev.row] = true;
         var entry = { row: sheetRow, score: sc };
-        if (code) keptByCode[code] = entry;
-        keptByFp[fp] = entry;
         keptById[mid] = entry;
+        if (!hasRandId) keptByLegacyFp[fp] = entry;
       } else {
         deleteSet[sheetRow] = true;
       }
     } else {
       var firstEntry = { row: sheetRow, score: sc };
-      if (code) keptByCode[code] = firstEntry;
-      keptByFp[fp] = firstEntry;
       keptById[mid] = firstEntry;
+      if (!hasRandId) keptByLegacyFp[fp] = firstEntry;
     }
   }
 
@@ -328,12 +340,19 @@ function readAllMatches_(sh) {
   if (lastRow < 2) return [];
   var vals = sh.getRange(2, 1, lastRow - 1, MATCH_HEADERS.length).getValues();
   var out = [];
+  var seenIds = {};
+
+  for (var r0 = 0; r0 < vals.length; r0++) {
+    var existingId = normalizeMatchId_(vals[r0][0]);
+    if (existingId) seenIds[existingId] = true;
+  }
 
   for (var r = 0; r < vals.length; r++) {
     var m = parseMatchRow_(vals[r]);
     if (!m) continue;
     if (!m.id) {
-      m.id = makeMatchId_(m);
+      m.id = generateRandomMatchId_(seenIds);
+      seenIds[m.id] = true;
       sh.getRange(r + 2, 1).setValue(m.id);
     }
     out.push(m);
@@ -645,11 +664,10 @@ function buildCompactResponse_(matches, ov, decks) {
       fields.push(cleanField_(m.players[s]));
       fields.push(cleanField_(m.commanders[s]));
     }
-    if (m.to && m.to.length >= 4) {
-      for (var t = 0; t < 4; t++) {
-        fields.push(m.to[t] ? String(m.to[t]) : "");
-      }
+    for (var t = 0; t < 4; t++) {
+      fields.push((m.to && m.to[t]) ? String(m.to[t]) : "");
     }
+    fields.push(cleanField_(m.id));
     lines.push(fields.join("|"));
   }
 
@@ -694,14 +712,15 @@ function doPost(e) {
   // Clean any pre-existing invalid or duplicate rows before checking incoming matches
   cleanMatchesSheet_(sh);
   var existing = readAllMatches_(sh);
-  var knownCodes = {};
   var knownIds = {};
   var knownFps = {};
+  var knownLegacyFps = {};
   for (var i = 0; i < existing.length; i++) {
-    var eCode = extractMatchCode_(existing[i]);
-    if (eCode) knownCodes[eCode] = true;
-    knownIds[existing[i].id] = true;
-    knownFps[makeMatchFingerprint_(existing[i])] = true;
+    var eid = normalizeMatchId_(existing[i].id);
+    var efp = makeMatchFingerprint_(existing[i]);
+    if (eid) knownIds[eid] = true;
+    knownFps[efp] = true;
+    if (!isRandomMatchId_(eid)) knownLegacyFps[efp] = true;
   }
 
   var payload = {};
@@ -730,14 +749,32 @@ function doPost(e) {
       commanders: (im.cmdrs || []).map(cleanField_)
     };
     if (!isValidMatch_(norm)) continue;
-    var mid = makeMatchId_(norm);
-    norm.id = mid;
+
+    var incomingId = normalizeMatchId_(im.id);
     var fp = makeMatchFingerprint_(norm);
-    var code = extractMatchCode_(norm);
-    if ((code && knownCodes[code]) || knownIds[mid] || knownFps[fp]) continue;
-    if (code) knownCodes[code] = true;
+    var mid = "";
+
+    if (incomingId) {
+      if (knownIds[incomingId]) continue;
+      if (isRandomMatchId_(incomingId)) {
+        // Distinct random MatchIDs are preserved even if turns/duration match another game;
+        // only guard against duplicating an existing pre-v0.64 legacy row.
+        if (knownLegacyFps[fp]) continue;
+      } else {
+        if (knownFps[fp]) continue;
+      }
+      mid = incomingId;
+    } else {
+      // Legacy device (pre-v0.64) or migrated local match without random ID yet
+      var legacyId = makeLegacyMatchId_(norm);
+      if (knownIds[legacyId] || knownFps[fp]) continue;
+      mid = generateRandomMatchId_(knownIds);
+    }
+
+    norm.id = mid;
     knownIds[mid] = true;
     knownFps[fp] = true;
+    if (!isRandomMatchId_(mid)) knownLegacyFps[fp] = true;
 
     var row = [mid, today, norm.turns, norm.duration_sec, norm.winner, norm.winner_cmdr];
     for (var s = 0; s < 6; s++) {

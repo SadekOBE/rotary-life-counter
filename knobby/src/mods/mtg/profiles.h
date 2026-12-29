@@ -6,6 +6,7 @@
 #define MAX_SAVED_PROFILES      12
 #define MAX_PROFILE_COMMANDERS  15
 #define MAX_MATCH_HISTORY       40
+#define MATCH_ID_LEN            24
 #define MAX_SYNCED_TALLIES      24
 #define COMMANDER_NAME_LEN      28
 #define SCRYFALL_URL_LEN       128

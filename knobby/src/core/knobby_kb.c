@@ -529,14 +529,18 @@ void knobby_kb_set_action_label(knobby_kb_t *kb, const char *label)
     lv_label_set_text(kb->lbl_action, label);
 }
 
+static knobby_kb_t *active_kb = NULL;
+
 void knobby_kb_set_visible(knobby_kb_t *kb, bool visible)
 {
     if (kb == NULL || kb->root == NULL) return;
     if (visible) {
+        active_kb = kb;
         lv_obj_clear_flag(kb->root, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(kb->root);
         kb_set_cursor_style(kb, KB_CURSOR_BLINK_MS, FF6_CYAN);
     } else {
+        if (active_kb == kb) active_kb = NULL;
         kb_space_end_slide(kb);
         kb->suppress_space_click = false;
         lv_obj_add_flag(kb->root, LV_OBJ_FLAG_HIDDEN);
@@ -598,6 +602,27 @@ bool knobby_kb_backspace(knobby_kb_t *kb, char *buf)
     if (kb != NULL && kb->ta_preview != NULL) {
         lv_textarea_set_text(kb->ta_preview, buf);
         lv_textarea_set_cursor_pos(kb->ta_preview, (int32_t)(cur - 1));
+    }
+    return true;
+}
+
+bool knobby_kb_handle_knob(int dir)
+{
+    if (active_kb == NULL || active_kb->root == NULL || active_kb->ta_preview == NULL) {
+        return false;
+    }
+    if (lv_obj_has_flag(active_kb->root, LV_OBJ_FLAG_HIDDEN)) {
+        return false;
+    }
+    if (lv_obj_get_screen(active_kb->root) != lv_scr_act()) {
+        return false;
+    }
+    if (dir < 0) {
+        lv_textarea_cursor_left(active_kb->ta_preview);
+        kb_set_cursor_style(active_kb, KB_CURSOR_BLINK_MS, FF6_CYAN);
+    } else if (dir > 0) {
+        lv_textarea_cursor_right(active_kb->ta_preview);
+        kb_set_cursor_style(active_kb, KB_CURSOR_BLINK_MS, FF6_CYAN);
     }
     return true;
 }

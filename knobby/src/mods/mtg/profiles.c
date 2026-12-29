@@ -14,6 +14,7 @@
 #include "../../../knobby_ota.h"
 #include "../../../knobby_web_bridge.h"
 #include "extra/libs/qrcode/qrcodegen.h"
+#include "esp_random.h"
 #include <stdlib.h>
 
 #ifdef __EMSCRIPTEN__
@@ -157,12 +158,30 @@ typedef struct {
     synced_tally_t synced_players[MAX_SYNCED_TALLIES];
     synced_tally_t synced_cmdrs[MAX_SYNCED_TALLIES];
     uint8_t match_place_turn_order[MAX_MATCH_HISTORY][4];
+} profiles_db_v9_t;
+
+typedef struct {
+    uint32_t magic;
+    uint8_t defaults_v3_applied;
+    char wifi_ssid[33];
+    char wifi_pass[65];
+    saved_profile_t profiles[MAX_SAVED_PROFILES];
+    uint16_t match_count;
+    uint16_t total_matches_played;
+    match_record_t matches[MAX_MATCH_HISTORY];
+    uint8_t synced_player_count;
+    uint8_t synced_cmdr_count;
+    synced_tally_t synced_players[MAX_SYNCED_TALLIES];
+    synced_tally_t synced_cmdrs[MAX_SYNCED_TALLIES];
+    uint8_t match_place_turn_order[MAX_MATCH_HISTORY][4];
+    char match_ids[MAX_MATCH_HISTORY][MATCH_ID_LEN];
 } profiles_db_t;
 
 #define PROFILES_DB_MAGIC_V6 0x4B4E4236u /* "KNB6" */
 #define PROFILES_DB_MAGIC_V7 0x4B4E4237u /* "KNB7" */
 #define PROFILES_DB_MAGIC_V8 0x4B4E4238u /* "KNB8" */
-#define PROFILES_DB_MAGIC    0x4B4E4239u /* "KNB9" */
+#define PROFILES_DB_MAGIC_V9 0x4B4E4239u /* "KNB9" */
+#define PROFILES_DB_MAGIC    0x4B4E4241u /* "KNBA" */
 static profiles_db_t *db_ptr = NULL;
 #define db (*db_ptr)
 
@@ -934,6 +953,19 @@ static void profiles_load_storage(void)
     }
 #elif !defined(SIMULATOR)
     if (!knobby_spiffs_load_db(&db, sizeof(db)) || db.magic != PROFILES_DB_MAGIC) {
+        /* Try seamless migration from previous KNB9 format (adds per-match random MatchIDs) */
+        profiles_db_v9_t *v9 = (profiles_db_v9_t *)heap_caps_malloc(sizeof(profiles_db_v9_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (v9 != NULL) {
+            if (knobby_spiffs_load_db(v9, sizeof(profiles_db_v9_t)) && v9->magic == PROFILES_DB_MAGIC_V9) {
+                memset(&db, 0, sizeof(db));
+                memcpy(&db, v9, sizeof(profiles_db_v9_t));
+                db.magic = PROFILES_DB_MAGIC;
+                knobby_spiffs_save_db(&db, sizeof(db));
+            }
+            heap_caps_free(v9);
+        }
+    }
+    if (db.magic != PROFILES_DB_MAGIC) {
         /* Try seamless migration from previous KNB8 format (5 commanders/profile -> 15) */
         profiles_db_v8_t *v8 = (profiles_db_v8_t *)heap_caps_malloc(sizeof(profiles_db_v8_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (v8 != NULL) {
@@ -1474,6 +1506,32 @@ static uint16_t synced_to_games[4] = {0, 0, 0, 0};
 static uint16_t synced_to_wins[4]  = {0, 0, 0, 0};
 static bool has_synced_to = false;
 
+/* Generates a 60-bit random Crockford Base32 MatchID ("M-XXXX-XXXX-XXXX",
+   32^12 = 1.15 quintillion variations) using ESP32-S3 hardware TRNG esp_random(). */
+static void generate_random_match_id(char *out, size_t out_sz)
+{
+    static const char k_b32[33] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    if (out == NULL || out_sz < 17) return;
+    for (int attempt = 0; attempt < 8; attempt++) {
+        uint32_t r0 = esp_random();
+        uint32_t r1 = esp_random();
+        char c[12];
+        for (int i = 0; i < 6; i++) c[i]     = k_b32[(r0 >> (i * 5)) & 31U];
+        for (int i = 0; i < 6; i++) c[6 + i] = k_b32[(r1 >> (i * 5)) & 31U];
+        snprintf(out, out_sz, "M-%c%c%c%c-%c%c%c%c-%c%c%c%c",
+                 c[0], c[1], c[2], c[3],
+                 c[4], c[5], c[6], c[7],
+                 c[8], c[9], c[10], c[11]);
+        bool dup = false;
+        if (db_ptr != NULL) {
+            for (int i = 0; i < (int)db.match_count && i < MAX_MATCH_HISTORY; i++) {
+                if (strcmp(db.match_ids[i], out) == 0) { dup = true; break; }
+            }
+        }
+        if (!dup) return;
+    }
+}
+
 void stats_record_match_win(int winner_seat)
 {
     int track = nvs_get_players_to_track();
@@ -1515,13 +1573,18 @@ void stats_record_match_win(int winner_seat)
     uint8_t finish_to[4] = {0, 0, 0, 0};
     game_get_finish_turn_orders(winner_seat, track, finish_to);
 
+    char new_mid[MATCH_ID_LEN] = {0};
+    generate_random_match_id(new_mid, sizeof(new_mid));
+
     int keep = (db.match_count < MAX_MATCH_HISTORY) ? db.match_count : (MAX_MATCH_HISTORY - 1);
     for (int i = keep; i > 0; i--) {
         db.matches[i] = db.matches[i - 1];
         memcpy(db.match_place_turn_order[i], db.match_place_turn_order[i - 1], 4);
+        memcpy(db.match_ids[i], db.match_ids[i - 1], MATCH_ID_LEN);
     }
     db.matches[0] = rec;
     memcpy(db.match_place_turn_order[0], finish_to, 4);
+    snprintf(db.match_ids[0], MATCH_ID_LEN, "%s", new_mid);
     if (db.match_count < MAX_MATCH_HISTORY) {
         db.match_count++;
     }
@@ -1552,8 +1615,12 @@ void stats_undo_current_match_win(void)
         for (int i = 0; i + 1 < db.match_count; i++) {
             db.matches[i] = db.matches[i + 1];
             memcpy(db.match_place_turn_order[i], db.match_place_turn_order[i + 1], 4);
+            memcpy(db.match_ids[i], db.match_ids[i + 1], MATCH_ID_LEN);
         }
         db.match_count--;
+        memset(&db.matches[db.match_count], 0, sizeof(db.matches[0]));
+        memset(db.match_place_turn_order[db.match_count], 0, 4);
+        memset(db.match_ids[db.match_count], 0, MATCH_ID_LEN);
         if (db.total_matches_played > 0) db.total_matches_played--;
         profiles_save_storage();
     }
@@ -1564,6 +1631,8 @@ void stats_clear_history(void)
     db.match_count = 0;
     db.total_matches_played = 0;
     memset(db.matches, 0, sizeof(db.matches));
+    memset(db.match_place_turn_order, 0, sizeof(db.match_place_turn_order));
+    memset(db.match_ids, 0, sizeof(db.match_ids));
     for (int i = 0; i < MAX_SAVED_PROFILES; i++) {
         db.profiles[i].games_played = 0;
         db.profiles[i].wins = 0;
@@ -3609,10 +3678,14 @@ static void event_delete_match(lv_event_t *e)
 
     for (int i = detail_match_idx; i + 1 < db.match_count; i++) {
         db.matches[i] = db.matches[i + 1];
+        memcpy(db.match_place_turn_order[i], db.match_place_turn_order[i + 1], 4);
+        memcpy(db.match_ids[i], db.match_ids[i + 1], MATCH_ID_LEN);
     }
     if (db.match_count > 0) {
         db.match_count--;
         memset(&db.matches[db.match_count], 0, sizeof(db.matches[0]));
+        memset(db.match_place_turn_order[db.match_count], 0, 4);
+        memset(db.match_ids[db.match_count], 0, MATCH_ID_LEN);
     }
     if (db.total_matches_played > 0) {
         db.total_matches_played--;
@@ -3689,7 +3762,13 @@ static bool profiles_start_sheets_sync(bool silent)
         if (match_has_missing_player(m)) continue;
         if (!first_match) json[pos++] = ',';
         first_match = false;
-        pos += (size_t)snprintf(json + pos, cap - pos, "{\"dur\":%lu,\"turns\":%u,\"winner\":",
+        pos += (size_t)snprintf(json + pos, cap - pos, "{");
+        if (db.match_ids[i][0] != '\0') {
+            pos += (size_t)snprintf(json + pos, cap - pos, "\"id\":");
+            json_append_escaped(json, cap, &pos, db.match_ids[i]);
+            if (pos + 1 < cap) json[pos++] = ',';
+        }
+        pos += (size_t)snprintf(json + pos, cap - pos, "\"dur\":%lu,\"turns\":%u,\"winner\":",
                                 (unsigned long)m->duration_sec,
                                 (unsigned)(m->final_turn ? m->final_turn : 1));
         json_append_escaped(json, cap, &pos, m->winner_name);
@@ -3988,6 +4067,7 @@ void knobby_on_sheets_sync_done(bool ok, const char *response_text)
     typedef struct {
         match_record_t rec;
         uint8_t to[4];
+        char id[MATCH_ID_LEN];
     } unfixed_match_bak_t;
     int unfixed_cnt = 0;
 #if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
@@ -4001,6 +4081,7 @@ void knobby_on_sheets_sync_done(bool ok, const char *response_text)
             if (match_has_missing_player(&db.matches[i])) {
                 unfixed_bak[unfixed_cnt].rec = db.matches[i];
                 memcpy(unfixed_bak[unfixed_cnt].to, db.match_place_turn_order[i], 4);
+                memcpy(unfixed_bak[unfixed_cnt].id, db.match_ids[i], MATCH_ID_LEN);
                 unfixed_cnt++;
             }
         }
@@ -4032,6 +4113,7 @@ void knobby_on_sheets_sync_done(bool ok, const char *response_text)
         } else if (strcmp(tag, "M") == 0 && new_match_count < MAX_MATCH_HISTORY) {
             match_record_t *m = &db.matches[new_match_count];
             memset(m, 0, sizeof(*m));
+            db.match_ids[new_match_count][0] = '\0';
             m->duration_sec = (uint32_t)strtoul(next_pipe_field(&cur), NULL, 10);
             m->final_turn = (uint16_t)strtoul(next_pipe_field(&cur), NULL, 10);
             if (m->final_turn == 0) m->final_turn = 1;
@@ -4065,6 +4147,11 @@ void knobby_on_sheets_sync_done(bool ok, const char *response_text)
             for (int k = 0; k < 4; k++) {
                 const char *tf = next_pipe_field(&cur);
                 db.match_place_turn_order[new_match_count][k] = (tf && tf[0]) ? (uint8_t)strtoul(tf, NULL, 10) : 0;
+            }
+            /* Optional trailing MatchID field (v0.64+ Sheets response) */
+            const char *mid_f = next_pipe_field(&cur);
+            if (mid_f && mid_f[0] != '\0' && strlen(mid_f) < MATCH_ID_LEN) {
+                snprintf(db.match_ids[new_match_count], MATCH_ID_LEN, "%s", mid_f);
             }
             new_match_count++;
         } else if (strcmp(tag, "P") == 0 && new_p_count < MAX_SYNCED_TALLIES) {
@@ -4138,14 +4225,14 @@ void knobby_on_sheets_sync_done(bool ok, const char *response_text)
 #endif
 
     /* Re-prepend any unfixed local matches not already present in the Sheet
-       (by match code T<turns>_D<duration_sec>) so the user can still fix them. */
+       (by exact MatchID when available) so the user can still fix them. */
     if (unfixed_bak != NULL) {
         for (int u = unfixed_cnt - 1; u >= 0; u--) {
             bool already_in_sheet = false;
-            if (unfixed_bak[u].rec.duration_sec > 0) {
+            if (unfixed_bak[u].id[0] != '\0') {
                 for (int j = 0; j < (int)new_match_count; j++) {
-                    if (db.matches[j].duration_sec == unfixed_bak[u].rec.duration_sec &&
-                        db.matches[j].final_turn == unfixed_bak[u].rec.final_turn) {
+                    if (db.match_ids[j][0] != '\0' &&
+                        strcmp(db.match_ids[j], unfixed_bak[u].id) == 0) {
                         already_in_sheet = true;
                         break;
                     }
@@ -4156,9 +4243,11 @@ void knobby_on_sheets_sync_done(bool ok, const char *response_text)
                 for (int j = keep; j > 0; j--) {
                     db.matches[j] = db.matches[j - 1];
                     memcpy(db.match_place_turn_order[j], db.match_place_turn_order[j - 1], 4);
+                    memcpy(db.match_ids[j], db.match_ids[j - 1], MATCH_ID_LEN);
                 }
                 db.matches[0] = unfixed_bak[u].rec;
                 memcpy(db.match_place_turn_order[0], unfixed_bak[u].to, 4);
+                memcpy(db.match_ids[0], unfixed_bak[u].id, MATCH_ID_LEN);
                 if (new_match_count < MAX_MATCH_HISTORY) new_match_count++;
             }
         }
