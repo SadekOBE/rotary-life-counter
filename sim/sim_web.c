@@ -269,7 +269,7 @@ void web_set_ota_update(int enabled)
 EMSCRIPTEN_KEEPALIVE
 void web_set_boot_sync_demo(int stage, int art_done, int art_total)
 {
-    if (stage < 0 || stage > BOOT_SYNC_OFFLINE) stage = 0;
+    if (stage < 0 || stage > BOOT_SYNC_UPDATE_REQUIRED) stage = 0;
     profiles_sim_set_boot_sync((boot_sync_stage_t)stage, art_done, art_total);
     if (lv_scr_act() == screen_welcome_game) {
         open_welcome_game_screen();

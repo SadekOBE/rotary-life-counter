@@ -195,6 +195,14 @@ static void cb_open_battery_from_welcome(lv_event_t *e)
     open_battery_screen();
 }
 
+static void cb_welcome_sync_pill_click(lv_event_t *e)
+{
+    (void)e;
+    if (knobby_ota_update_available()) {
+        cb_open_ota_from_welcome(NULL);
+    }
+}
+
 static void refresh_welcome_sync_pill(void)
 {
     static int last_st = -1;
@@ -236,6 +244,16 @@ static void refresh_welcome_sync_pill(void)
         fill_hex   = 0x164E63;
         text_hex   = 0xE0F2FE;
         break;
+    case BOOT_SYNC_OTA:
+        border_hex = FF6_CYAN;
+        fill_hex   = 0x0E4A6B;
+        text_hex   = 0xE8F6FF;
+        break;
+    case BOOT_SYNC_UPDATE_REQUIRED:
+        border_hex = 0xFF9F0A;
+        fill_hex   = 0x4A2B06;
+        text_hex   = 0xFFE599;
+        break;
     case BOOT_SYNC_ART:
         border_hex = 0xFFD60A;
         fill_hex   = 0x523E08;
@@ -253,6 +271,12 @@ static void refresh_welcome_sync_pill(void)
         break;
     default:
         break;
+    }
+
+    if (st == BOOT_SYNC_UPDATE_REQUIRED) {
+        lv_obj_add_flag(welcome_sync_pill, LV_OBJ_FLAG_CLICKABLE);
+    } else {
+        lv_obj_clear_flag(welcome_sync_pill, LV_OBJ_FLAG_CLICKABLE);
     }
 
     lv_obj_set_style_border_color(welcome_sync_pill, lv_color_hex(border_hex), 0);
@@ -776,6 +800,7 @@ void build_welcome_screens(void)
     lv_obj_set_style_border_color(welcome_sync_pill, lv_color_hex(FF6_CYAN), 0);
     lv_obj_set_style_clip_corner(welcome_sync_pill, true, 0);
     lv_obj_clear_flag(welcome_sync_pill, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(welcome_sync_pill, cb_welcome_sync_pill_click, LV_EVENT_CLICKED, NULL);
     lv_obj_add_flag(welcome_sync_pill, LV_OBJ_FLAG_HIDDEN);
 
     welcome_sync_bar = lv_bar_create(welcome_sync_pill);

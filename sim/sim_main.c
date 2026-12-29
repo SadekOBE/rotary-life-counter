@@ -647,6 +647,7 @@ int main(int argc, char *argv[])
             else if (strcmp(st, "sheets") == 0)  profiles_sim_set_boot_sync(BOOT_SYNC_SHEETS, 0, 0);
             else if (strcmp(st, "art") == 0)     profiles_sim_set_boot_sync(BOOT_SYNC_ART, 5, 12);
             else if (strcmp(st, "ota") == 0)     profiles_sim_set_boot_sync(BOOT_SYNC_OTA, 0, 0);
+            else if (strcmp(st, "update") == 0)  profiles_sim_set_boot_sync(BOOT_SYNC_UPDATE_REQUIRED, 0, 0);
             else if (strcmp(st, "done") == 0)    profiles_sim_set_boot_sync(BOOT_SYNC_DONE, 0, 0);
             else if (strcmp(st, "offline") == 0) profiles_sim_set_boot_sync(BOOT_SYNC_OFFLINE, 0, 0);
             else                                 profiles_sim_set_boot_sync(BOOT_SYNC_NONE, 0, 0);

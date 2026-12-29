@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.62** (`KNOBBY_FW_VERSION_NUM 62`, `KNOBBY_FW_VERSION "v0.62"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.63** (`KNOBBY_FW_VERSION_NUM 63`, `KNOBBY_FW_VERSION "v0.63"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: match-code dedup before `_W` + canonical dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -219,6 +219,8 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.63**:
+  - **OTA-First Boot Sequence & Sync Gate (`knobby/src/mods/mtg/profiles.h/.c`, `knobby/src/core/welcome.c`, `sim/`):** Reordered boot startup so once a known Wi-Fi network connects, the device checks for firmware updates **first** (`BOOT_SYNC_OTA` at 35%) before syncing Google Sheets or precaching art. If no update is available, it proceeds to `Syncing stats...` → `Caching art` → `Synced!`; if a newer firmware is available, it skips syncing and enters `BOOT_SYNC_UPDATE_REQUIRED` (amber clickable `Update to sync!` pill + persistent top `Update v0.XX!` badge) and blocks manual Sheets sync (`Update firmware to sync`) until the device is updated to the latest firmware. Powers Wi-Fi off once idle to preserve light sleep.
 - **v0.62**:
   - **On-Screen Keyboard Typing Cursor & Hold-Spacebar Trackpad (`knobby/src/core/knobby_kb.h/.c`, `knobby/src/mods/mtg/profiles.c`, `knobby/src/mods/mtg/rename.c`, `knobby/src/mods/root/root_ui.c`):** Upgraded the shared keyboard preview bar to a single-line `lv_textarea` with a visible blinking cyan typing cursor (auto-paused when hidden to preserve light sleep) and tap-to-place cursor support. Pressing and holding the **Space** bar (`220 ms`) engages `< Cursor >` slide mode (solid gold cursor + `HAPTIC_TICK` feedback every `12 px`, gesture bubble suppressed so sliding right never switches to `123` mode, and space-insert suppressed on release). Wired cursor-position insertion and backspace (`knobby_kb_insert_char` / `knobby_kb_backspace`) across all 5 text entry boxes (Rename, Custom Commander, Seat Editor, Wi-Fi Setup, and Root Add Player).
   - **Pre-Sync Unset Player Warning & In-Place Match Seat Fix (`knobby/src/mods/mtg/profiles.c`):** Expanded `is_default_player_name()` to catch blank/whitespace names, `P1`..`P99`, and `Player 1`..`Player 99`. Tapping **Sync** when any stored match has unset/generic player info now displays a pre-sync warning modal (`Unset Player`) listing the offending match & seats with **Fix Match Info** (jumps straight to clickable Match Detail with a saved-profile picker overlay to fix any seat in place), **Sync Valid Only**, and **Cancel**. Boot auto-sync and manual sync skip uploading incomplete matches while preserving them locally in History (flagged with an orange warning icon) until fixed or deleted.

@@ -1,6 +1,6 @@
 {
-  "version": 62,
-  "label": "v0.62",
-  "notes": "Add visible typing cursor with hold-Spacebar left/right cursor sliding across all text boxes, pre-sync warning and in-place seat fix for matches with unset/generic player names (P1..P6, Player 1..6), and match-code deduplication in Google Sheets sync",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.62/rotary-life-counter.bin"
+  "version": 63,
+  "label": "v0.63",
+  "notes": "Reorder boot startup sequence to check for firmware updates immediately after connecting to Wi-Fi and hold Google Sheets sync until the device is on the latest firmware",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.63/rotary-life-counter.bin"
 }

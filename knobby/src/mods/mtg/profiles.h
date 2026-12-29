@@ -111,6 +111,7 @@ typedef enum {
     BOOT_SYNC_OTA,
     BOOT_SYNC_DONE,
     BOOT_SYNC_OFFLINE,
+    BOOT_SYNC_UPDATE_REQUIRED,
 } boot_sync_stage_t;
 
 void profiles_start_boot_sync(void);
