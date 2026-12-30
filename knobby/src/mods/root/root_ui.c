@@ -1879,6 +1879,9 @@ static void refresh_play_screen(bool reload_art)
 
 static void open_play_screen(void)
 {
+    if (root_match.active) {
+        wifi_set_enabled(false);
+    }
     refresh_play_screen(true);
     lv_scr_load(root_scr_play);
     sync_play_timer_state();

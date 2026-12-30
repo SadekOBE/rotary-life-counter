@@ -214,6 +214,7 @@ static bool mtg_owns_screen(lv_obj_t *scr)
            scr == screen_stats ||
            scr == screen_stats_overall ||
            scr == screen_stats_winner ||
+           scr == screen_match_detail ||
            scr == screen_phone_join;
 }
 

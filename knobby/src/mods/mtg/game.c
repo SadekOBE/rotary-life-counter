@@ -277,6 +277,7 @@ static bool host_match_started = false;
 
 bool net_sync_host_match_started(void)
 {
+    if (net_sync_is_host()) return !match_setup_pending;
     return host_match_started;
 }
 static uint16_t player_version[MAX_DISPLAY_PLAYERS] = {0};

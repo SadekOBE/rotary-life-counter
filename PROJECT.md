@@ -9,7 +9,7 @@
 | Item | Current Value |
 |---|---|
 | **Public Product Name** | Rotary Life Counter |
-| **Current Firmware** | **v0.65** (`KNOBBY_FW_VERSION_NUM 65`, `KNOBBY_FW_VERSION "v0.65"` in `knobby/knobby_ota.h`) |
+| **Current Firmware** | **v0.66** (`KNOBBY_FW_VERSION_NUM 66`, `KNOBBY_FW_VERSION "v0.66"` in `knobby/knobby_ota.h`) |
 | **Google Sheets Script** | `google_sheets_sync.gs` (latest: 60-bit random `M-XXXX-XXXX-XXXX` MatchIDs + two-way multi-device sync + legacy dedup + invalid-match filter + Turn Order stats + auto-rebuild on Sync) |
 | **GitHub OTA Repo** | `SadekOBE/rotary-life-counter` |
 | **OTA Manifest URL** | `https://raw.githubusercontent.com/SadekOBE/rotary-life-counter/refs/heads/main/manifest.json` |
@@ -219,6 +219,11 @@ Whenever firmware changes are finished (release labels follow **`v0.<N>`** start
 
 ## 6. Recent Changelog
 
+- **v0.66**:
+  - **Fix Stats Match Detail Stuck Back Navigation (`knobby/src/mods/mtg/mtg_mod.c`):** Registered `screen_match_detail` in `mtg_owns_screen()` so `<` Back, swipe-back, and rotary scrolling work properly after fixing player names in Match Detail (previously `game_registry_find_owner(screen_match_detail)` returned `NULL`, trapping users on the screen).
+  - **Fix Blitz Hourglass Clipping Across All 2P–6P Layouts (`knobby/src/mods/mtg/ui_mp.c`):** Co-located the Blitz hourglass pill cleanly on the safe below-name row (centered when inactive, or side-by-side with `Turn N` / `T#` when active, scaled `38×18` for 2P–4P and `34×16` for 5P–6P) and tuned upright (`angle == 0`) panel anchors for 2P (`by = ±12`) and 4P (`by = +12/-22`) so no hourglass ever clips past the `180×180` panel seam, center hub, or 360px circular bezel in single-device or ESP-NOW play.
+  - **Keep Wi-Fi On Unless Single-Device MTG or Root Match (`knobby/src/mods/mtg/profiles.c`, `knobby/knobby_net.cpp`, `knobby/src/core/hw.h/.c`, `knobby/src/mods/root/root_ui.c`):** Removed automatic Wi-Fi shutoffs after boot OTA/sync (`boot_sync_power_off_wifi_if_idle`), sleep-charge entry, and ESP-NOW teardown when STA is connected (relying on Wi-Fi modem sleep when idle). Wi-Fi now only powers off automatically when starting a Single Device MTG match or entering an active Root match (`open_play_screen()`).
+  - **Full 6-Player ESP-NOW Join & Seat Picker (`knobby/src/core/welcome.c`, `knobby/knobby_net.cpp`, `knobby/src/mods/mtg/game.c`):** Upgraded `screen_welcome_join` (`join_seat_box`) to switch automatically to a 2×3 grid (`116×48 px` seat cards) for 5P–6P tables so all 6 seats (`P1`–`P6`) are visible at once (previously P5 and P6 were clipped below the 160px box). Kept Host inviting continuously while in the Table Setup lobby (`!net_sync_host_match_started()`), extended pairing window to 90 s, added 1.5 s late-join invites and `KNOBBY_PKT_STATE` joiner discovery with immediate epoch-0 anti-entropy `STATE + NAMES + COMMANDERS` replies, and expanded `rx_queue` from 24 to 40 for 6 simultaneous devices.
 - **v0.65**:
   - **Seat Editor `Load Profile` & `+ New Profile` Buttons (`knobby/src/mods/mtg/profiles.c`):** Replaced Row 1 of `screen_seat_editor` (`[Name: P1]` text box + small Load button) with two large, easy-to-tap `126×38 px` buttons side by side: **`Load Profile`** (blue) and **`+ New Profile`** (gold). Tapping `+ New Profile` opens the shared keyboard starting completely empty (`"New player name..."` placeholder, `"Save"` action button) and trims/validates the input before creating and assigning the profile; tapping `Save` on an empty or generic default name (`P1`–`P99`, `Player 1`–`Player 99`) is rejected (`Enter a real player name`) without modifying the seat. Guarded `save_current_seat_profile()` with `is_default_player_name()` so default seat placeholders can never be saved into `db.profiles[]` from any code path, and updated the top bar (`lbl_editor_title`) with clean ellipsis bounds so assigned player names render in cyan without overlapping `<` or `Done`.
 - **v0.64**:

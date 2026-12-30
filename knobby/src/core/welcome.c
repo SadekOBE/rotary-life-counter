@@ -515,7 +515,13 @@ static void refresh_join_screen(void)
         lv_label_set_text(join_status_lbl, buf);
         lv_obj_set_style_text_color(join_status_lbl, lv_color_hex(0x64FF96), 0);
     }
-    if (join_seat_box != NULL) lv_obj_clear_flag(join_seat_box, LV_OBJ_FLAG_HIDDEN);
+    if (join_seat_box != NULL) {
+        lv_obj_clear_flag(join_seat_box, LV_OBJ_FLAG_HIDDEN);
+        bool grid = (track > 4);
+        lv_obj_set_flex_flow(join_seat_box, grid ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(join_seat_box, 6, 0);
+        lv_obj_set_style_pad_column(join_seat_box, grid ? 6 : 0, 0);
+    }
 
     for (int i = 0; i < MAX_DISPLAY_PLAYERS; i++) {
         if (join_seat_btns[i] == NULL || join_seat_lbls[i] == NULL) continue;
@@ -523,22 +529,30 @@ static void refresh_join_screen(void)
             lv_obj_add_flag(join_seat_btns[i], LV_OBJ_FLAG_HIDDEN);
             continue;
         }
+        bool grid = (track > 4);
+        lv_obj_set_size(join_seat_btns[i], grid ? 116 : 232, grid ? 48 : 34);
+        lv_obj_set_style_text_font(join_seat_lbls[i],
+                                   grid ? &lv_font_montserrat_12 : &lv_font_montserrat_14, 0);
+        lv_obj_set_style_text_align(join_seat_lbls[i], LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_clear_flag(join_seat_btns[i], LV_OBJ_FLAG_HIDDEN);
         bool mine  = (my_seat == i);
         bool taken = (!mine && ((claims & (1u << i)) != 0));
-        char sbuf[32];
+        char sbuf[40];
         if (mine) {
-            snprintf(sbuf, sizeof(sbuf), "P%d: %s (YOU)", i + 1, player_names[i]);
+            if (grid) snprintf(sbuf, sizeof(sbuf), "P%d (YOU)\n%s", i + 1, player_names[i]);
+            else      snprintf(sbuf, sizeof(sbuf), "P%d: %s (YOU)", i + 1, player_names[i]);
             lv_obj_set_style_border_color(join_seat_btns[i], lv_color_hex(FF6_CYAN), 0);
             lv_obj_set_style_border_width(join_seat_btns[i], 2, 0);
             lv_obj_set_style_bg_color(join_seat_btns[i], lv_color_hex(0x13385C), 0);
         } else if (taken) {
-            snprintf(sbuf, sizeof(sbuf), "P%d: %s [Taken]", i + 1, player_names[i]);
+            if (grid) snprintf(sbuf, sizeof(sbuf), "P%d [Taken]\n%s", i + 1, player_names[i]);
+            else      snprintf(sbuf, sizeof(sbuf), "P%d: %s [Taken]", i + 1, player_names[i]);
             lv_obj_set_style_border_color(join_seat_btns[i], lv_color_hex(0x455068), 0);
             lv_obj_set_style_border_width(join_seat_btns[i], 1, 0);
             lv_obj_set_style_bg_color(join_seat_btns[i], lv_color_hex(0x141A29), 0);
         } else {
-            snprintf(sbuf, sizeof(sbuf), "P%d: %s", i + 1, player_names[i]);
+            if (grid) snprintf(sbuf, sizeof(sbuf), "P%d\n%s", i + 1, player_names[i]);
+            else      snprintf(sbuf, sizeof(sbuf), "P%d: %s", i + 1, player_names[i]);
             lv_obj_set_style_border_color(join_seat_btns[i], lv_color_hex(FF6_BORDER_SILVER), 0);
             lv_obj_set_style_border_width(join_seat_btns[i], 1, 0);
             lv_obj_set_style_bg_color(join_seat_btns[i], lv_color_hex(FF6_WIN_TOP), 0);

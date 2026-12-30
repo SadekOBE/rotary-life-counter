@@ -6342,24 +6342,6 @@ void knobby_on_boot_wifi_done(bool connected, const char *ssid, const char *pass
 #endif
 }
 
-static void boot_sync_power_off_wifi_if_idle(void)
-{
-#if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
-    /* Power Wi-Fi back off once boot sequence settles so light sleep engages;
-       OTA badge stays cached in RAM and open_ota_screen() reconnects on demand. */
-    lv_obj_t *cur = lv_scr_act();
-    if (!knobby_ota_is_active() &&
-        !knobby_ota_is_checking() &&
-        !knobby_web_bridge_is_active() &&
-        !knobby_scryfall_busy() &&
-        cur != screen_wifi_setup &&
-        cur != screen_ota_update &&
-        cur != screen_phone_join) {
-        wifi_set_enabled(false);
-    }
-#endif
-}
-
 #if defined(SIMULATOR) || defined(__EMSCRIPTEN__)
 void profiles_sim_set_boot_sync(boot_sync_stage_t stage, int art_done, int art_total)
 {
@@ -6475,7 +6457,6 @@ boot_sync_stage_t profiles_get_boot_sync_progress(char *label_out, size_t label_
             return BOOT_SYNC_UPDATE_REQUIRED;
         }
         boot_sync_stage = BOOT_SYNC_NONE;
-        boot_sync_power_off_wifi_if_idle();
         return BOOT_SYNC_NONE;
     }
 
@@ -6505,7 +6486,6 @@ boot_sync_stage_t profiles_get_boot_sync_progress(char *label_out, size_t label_
             return BOOT_SYNC_DONE;
         }
         boot_sync_stage = BOOT_SYNC_NONE;
-        boot_sync_power_off_wifi_if_idle();
         return BOOT_SYNC_NONE;
     }
 

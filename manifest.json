@@ -1,6 +1,6 @@
 {
-  "version": 65,
-  "label": "v0.65",
-  "notes": "Replace seat player name text box with large Load Profile and + New Profile buttons in Match Setup Seat Editor, starting new profiles blank and preventing default P1-P6 names from being saved as profiles",
-  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.65/rotary-life-counter.bin"
+  "version": 66,
+  "label": "v0.66",
+  "notes": "Fix Stats match detail Back button stuck state, fix Blitz hourglass clipping across all 2P-6P layouts, keep Wi-Fi on except Single Device MTG or Root matches, and enable full 6-player ESP-NOW seat picking and lobby/late-join discovery",
+  "bin_url": "https://github.com/SadekOBE/rotary-life-counter/releases/download/v0.66/rotary-life-counter.bin"
 }

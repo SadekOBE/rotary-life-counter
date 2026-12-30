@@ -21,9 +21,10 @@ extern "C" {
 #define KNOBBY_NET_MAGIC            0x4B4E4259u /* "KNBY" */
 #define KNOBBY_NET_VERSION          2
 #define KNOBBY_NET_BEACON_MS        12000UL
-#define KNOBBY_NET_PAIR_WINDOW_MS   45000UL
+#define KNOBBY_NET_PAIR_WINDOW_MS   90000UL
 #define KNOBBY_NET_INVITE_PERIOD_MS 1000UL
 #define KNOBBY_NET_PING_PERIOD_MS   250UL
+#define KNOBBY_NET_SLOW_INVITE_MS   1500UL
 #define KNOBBY_NET_JOIN_HOP_MS      360UL
 #define KNOBBY_NET_REPLY_MIN_MS     200UL
 #define KNOBBY_ART_CHUNK_INTERVAL_MS 10UL
@@ -387,7 +388,8 @@ static void on_data_recv(const esp_now_recv_info_t *info, const uint8_t *data, i
 
     if (pkt.type == KNOBBY_PKT_STATE) {
         if (len != (int)KNOBBY_NET_STATE_LEN) return;
-        if (session_id == 0 || pkt.session != session_id) return;
+        if (pkt.session == 0) return;
+        if (sync_status != NET_SYNC_JOINING && (session_id == 0 || pkt.session != session_id)) return;
     } else if (pkt.type == KNOBBY_PKT_NAMES) {
         if (len != (int)KNOBBY_NET_NAMES_LEN) return;
         if (session_id == 0 || pkt.session != session_id) return;
@@ -418,7 +420,7 @@ static bool knobby_net_radio_up(void)
 {
     if (net_active) return true;
     if (rx_queue == NULL) {
-        rx_queue = xQueueCreate(24, sizeof(knobby_net_rx_t));
+        rx_queue = xQueueCreate(40, sizeof(knobby_net_rx_t));
         if (rx_queue == NULL) return false;
     }
     xQueueReset(rx_queue);
@@ -455,7 +457,10 @@ static void knobby_net_radio_down(void)
     esp_now_unregister_recv_cb();
     esp_now_deinit();
     WiFi.setTxPower(WIFI_POWER_19_5dBm);
-    if (!knobby_scryfall_busy() && !knobby_ota_is_active()) {
+    /* Preserve active Wi-Fi STA connection; only allow modem sleep when idle */
+    if (WiFi.status() == WL_CONNECTED) {
+        WiFi.setSleep(true);
+    } else if (!knobby_scryfall_busy() && !knobby_ota_is_active()) {
         knobby_wifi_set_enabled_esp(false, NULL, NULL);
     }
 }
@@ -504,7 +509,16 @@ void knobby_net_process(void)
 
     while (xQueueReceive(rx_queue, &rx, 0) == pdTRUE) {
         if (rx.type == KNOBBY_PKT_STATE) {
-            if (rx.session == session_id && session_id != 0) {
+            if (sync_status == NET_SYNC_JOINING && rx.session != 0) {
+                net_sync_reset_versions();
+                session_id = rx.session;
+                sync_status = NET_SYNC_IN_GAME;
+                is_host_flag = false;
+                /* Send epoch-0 ping first so Host replies with names & commanders */
+                knobby_net_send(KNOBBY_PKT_STATE);
+                net_sync_apply_state(&rx.body.state, rx.wins_ties);
+                knobby_web_bridge_notify_change();
+            } else if (rx.session == session_id && session_id != 0) {
                 net_sync_apply_state(&rx.body.state, rx.wins_ties);
                 knobby_web_bridge_notify_change();
             }
@@ -531,6 +545,8 @@ void knobby_net_process(void)
             session_id = rx.session;
             sync_status = NET_SYNC_IN_GAME;
             is_host_flag = false;
+            /* Immediately nudge Host with epoch-0 state so full 6P roster syncs right away */
+            knobby_net_send(KNOBBY_PKT_STATE);
         }
     }
 
@@ -540,7 +556,12 @@ void knobby_net_process(void)
     art_rx_step(now);
 
     if (sync_status == NET_SYNC_HOSTING) {
-        if ((int32_t)(now - pair_window_end_ms) >= 0) {
+        /* Never expire the invite window while Host is still in Table Setup lobby;
+           once the match starts, keep pairing open for the grace window. */
+        if (!net_sync_host_match_started()) {
+            pair_window_end_ms = now + KNOBBY_NET_PAIR_WINDOW_MS;
+        }
+        if (net_sync_host_match_started() && (int32_t)(now - pair_window_end_ms) >= 0) {
             sync_status = NET_SYNC_IN_GAME;
             knobby_net_send(KNOBBY_PKT_NAMES);
             knobby_net_send(KNOBBY_PKT_COMMANDERS);
@@ -571,6 +592,10 @@ void knobby_net_process(void)
         if (now - last_tx_ms >= KNOBBY_NET_BEACON_MS) {
             knobby_net_send(KNOBBY_PKT_STATE);
         }
+        /* Keep sending low-rate invites from Host if a 5th/6th knob joins late */
+        if (is_host_flag && (now - last_ping_ms >= KNOBBY_NET_SLOW_INVITE_MS)) {
+            knobby_net_send(KNOBBY_PKT_INVITE);
+        }
     }
 }
 
@@ -597,6 +622,8 @@ extern "C" void net_sync_send_reply(void)
     if (now - last_reply_ms < KNOBBY_NET_REPLY_MIN_MS) return;
     last_reply_ms = now;
     knobby_net_send(KNOBBY_PKT_STATE);
+    knobby_net_send(KNOBBY_PKT_NAMES);
+    knobby_net_send(KNOBBY_PKT_COMMANDERS);
 }
 
 extern "C" void net_sync_request_art(int seat, const char *card_name)

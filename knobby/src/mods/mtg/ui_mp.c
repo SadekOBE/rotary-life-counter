@@ -918,7 +918,7 @@ static void event_hg_icon_paint(lv_event_t *e)
     lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
     lv_area_t a;
     lv_obj_get_coords(obj, &a);
-    lv_coord_t cx = (lv_coord_t)(a.x1 + 11);
+    lv_coord_t cx = (lv_coord_t)(a.x1 + 9);
     lv_coord_t cy = (lv_coord_t)((a.y1 + a.y2) / 2);
 
     lv_draw_rect_dsc_t rd;
@@ -926,8 +926,8 @@ static void event_hg_icon_paint(lv_event_t *e)
     rd.bg_color = lv_color_hex(0xFFD60A);
     rd.bg_opa = LV_OPA_COVER;
     rd.radius = 1;
-    lv_area_t top = {(lv_coord_t)(cx - 5), (lv_coord_t)(cy - 6), (lv_coord_t)(cx + 5), (lv_coord_t)(cy - 4)};
-    lv_area_t bot = {(lv_coord_t)(cx - 5), (lv_coord_t)(cy + 4), (lv_coord_t)(cx + 5), (lv_coord_t)(cy + 6)};
+    lv_area_t top = {(lv_coord_t)(cx - 4), (lv_coord_t)(cy - 5), (lv_coord_t)(cx + 4), (lv_coord_t)(cy - 4)};
+    lv_area_t bot = {(lv_coord_t)(cx - 4), (lv_coord_t)(cy + 4), (lv_coord_t)(cx + 4), (lv_coord_t)(cy + 5)};
     lv_draw_rect(ctx, &rd, &top);
     lv_draw_rect(ctx, &rd, &bot);
 
@@ -1053,12 +1053,14 @@ void refresh_multiplayer_ui(void)
             bx = (lv_coord_t)((wedge_geom[i].label_dx * r_pct) / 100);
             by = (lv_coord_t)((wedge_geom[i].label_dy * r_pct) / 100);
         } else if (layout->panel_count == 4) {
-            /* Pull 4P quadrants gently inward so multi-icon rows & Turn pill stay 100% inside round bezel */
+            /* Pull 4P quadrants gently inward so multi-icon rows, Turn pill & Blitz
+               hourglass stay 100% inside both the 180x180 panel seam and round bezel.
+               When upright (angle==0, e.g. ESP-NOW), top quadrants need extra headroom below. */
             bx = (spec->x == 0) ? 24 : -24;
-            by = (spec->y == 0) ? 24 : -24;
+            by = (spec->y == 0) ? ((angle == 0) ? 12 : 24) : ((angle == 0) ? -22 : -24);
         } else if (layout->panel_count == 2) {
             bx = 0;
-            by = (spec->y == 0) ? 4 : -4;
+            by = (spec->y == 0) ? ((angle == 0) ? -12 : 4) : ((angle == 0) ? 12 : -4);
         }
 
         text_color = refresh_mp_panel(panel, life_lbl, name_lbl,
@@ -1274,37 +1276,75 @@ void refresh_multiplayer_ui(void)
                 }
             }
 
-            /* Turn / Winner pill: sits cleanly at icon_y when no icons, or tucked below icons row */
-            if (mp_state.turn_btns[i] != NULL && mp_state.turn_labels[i] != NULL) {
-                if (is_winner_here || is_turn_here) {
-                    lv_coord_t pill_w = is_crowded ? 48 : (layout->panel_count == 2 ? 68 : 60);
-                    lv_coord_t pill_h = is_crowded ? 16 : (layout->panel_count == 2 ? 20 : 18);
-                    lv_coord_t turn_y = (row_cnt > 0)
-                                            ? ((is_crowded ? 50 : (layout->panel_count == 2 ? 69 : 61)) + clk_shift_icon)
-                                            : icon_y;
+            /* Turn / Winner pill + Blitz Hourglass pill: share the safe below-name row
+               (centered individually or side-by-side when both visible) so hourglasses
+               never clip past panel seams or the 360px circular bezel in any 2P-6P layout. */
+            {
+                bool show_turn = (is_winner_here || is_turn_here) &&
+                                 (mp_state.turn_btns[i] != NULL && mp_state.turn_labels[i] != NULL);
+                bool show_hg   = (chess_timer_mode == CHESS_TIMER_20M && !player_eliminated[p]) &&
+                                 (mp_state.hg_badges[i] != NULL && mp_state.hg_labels[i] != NULL);
+                lv_coord_t pill_w = is_crowded ? 42 : (layout->panel_count == 2 ? 66 : 58);
+                lv_coord_t pill_h = is_crowded ? 16 : (layout->panel_count == 2 ? 20 : 18);
+                lv_coord_t hg_w   = is_crowded ? 34 : 38;
+                lv_coord_t hg_h   = is_crowded ? 16 : 18;
+                lv_coord_t bottom_y = (row_cnt > 0)
+                                          ? ((is_crowded ? 49 : (layout->panel_count == 2 ? 64 : 58)) + clk_shift_icon)
+                                          : icon_y;
+                lv_coord_t turn_ox = 0;
+                lv_coord_t hg_ox   = 0;
+                if (show_turn && show_hg) {
+                    lv_coord_t hgap = is_crowded ? 3 : 5;
+                    lv_coord_t tw = (lv_coord_t)(pill_w + hgap + hg_w);
+                    turn_ox = (lv_coord_t)(-tw / 2 + pill_w / 2);
+                    hg_ox   = (lv_coord_t)( tw / 2 - hg_w / 2);
+                }
 
-                    mp_set_size_if_changed(mp_state.turn_btns[i], pill_w, pill_h);
-                    mp_set_radius_if_changed(mp_state.turn_btns[i], pill_h / 2);
-                    mp_set_text_font_if_changed(mp_state.turn_labels[i], &lv_font_montserrat_12);
+                if (mp_state.turn_btns[i] != NULL && mp_state.turn_labels[i] != NULL) {
+                    if (show_turn) {
+                        mp_set_size_if_changed(mp_state.turn_btns[i], pill_w, pill_h);
+                        mp_set_radius_if_changed(mp_state.turn_btns[i], pill_h / 2);
+                        mp_set_text_font_if_changed(mp_state.turn_labels[i], &lv_font_montserrat_12);
 
-                    if (is_winner_here) {
-                        mp_set_text_if_changed(mp_state.turn_labels[i], is_crowded ? "WIN" : (LV_SYMBOL_OK " WIN"));
-                        mp_set_bg_color_if_changed(mp_state.turn_btns[i], lv_color_hex(0xFFD60A));
-                        mp_set_border_color_if_changed(mp_state.turn_btns[i], lv_color_white());
-                        mp_set_text_color_if_changed(mp_state.turn_labels[i], lv_color_black());
+                        if (is_winner_here) {
+                            mp_set_text_if_changed(mp_state.turn_labels[i], is_crowded ? "WIN" : (LV_SYMBOL_OK " WIN"));
+                            mp_set_bg_color_if_changed(mp_state.turn_btns[i], lv_color_hex(0xFFD60A));
+                            mp_set_border_color_if_changed(mp_state.turn_btns[i], lv_color_white());
+                            mp_set_text_color_if_changed(mp_state.turn_labels[i], lv_color_black());
+                        } else {
+                            char turn_buf[20];
+                            snprintf(turn_buf, sizeof(turn_buf), is_crowded ? "T%d" : "Turn %d", game_turn_number);
+                            mp_set_text_if_changed(mp_state.turn_labels[i], turn_buf);
+                            mp_set_bg_color_if_changed(mp_state.turn_btns[i], lv_color_hex(0x1C1C1E));
+                            mp_set_border_color_if_changed(mp_state.turn_btns[i], lv_color_white());
+                            mp_set_text_color_if_changed(mp_state.turn_labels[i], lv_color_white());
+                        }
+                        mp_set_visible(mp_state.turn_btns[i], true);
+                        mp_align_if_changed(mp_state.turn_btns[i], LV_ALIGN_CENTER, bx + turn_ox, by + bottom_y);
+                        apply_object_rotation(mp_state.turn_btns[i], angle, -turn_ox, -bottom_y);
                     } else {
-                        char turn_buf[20];
-                        snprintf(turn_buf, sizeof(turn_buf), is_crowded ? "T%d" : "Turn %d", game_turn_number);
-                        mp_set_text_if_changed(mp_state.turn_labels[i], turn_buf);
-                        mp_set_bg_color_if_changed(mp_state.turn_btns[i], lv_color_hex(0x1C1C1E));
-                        mp_set_border_color_if_changed(mp_state.turn_btns[i], lv_color_white());
-                        mp_set_text_color_if_changed(mp_state.turn_labels[i], lv_color_white());
+                        mp_set_visible(mp_state.turn_btns[i], false);
                     }
-                    mp_set_visible(mp_state.turn_btns[i], true);
-                    mp_align_if_changed(mp_state.turn_btns[i], LV_ALIGN_CENTER, bx, by + turn_y);
-                    apply_object_rotation(mp_state.turn_btns[i], angle, 0, -turn_y);
-                } else {
-                    mp_set_visible(mp_state.turn_btns[i], false);
+                }
+
+                if (mp_state.hg_badges[i] != NULL && mp_state.hg_labels[i] != NULL) {
+                    if (show_hg) {
+                        char hbuf[8];
+                        int hg = blitz_hourglasses[p];
+                        snprintf(hbuf, sizeof(hbuf), "%d", hg);
+                        mp_set_size_if_changed(mp_state.hg_badges[i], hg_w, hg_h);
+                        mp_set_radius_if_changed(mp_state.hg_badges[i], hg_h / 2);
+                        mp_set_text_if_changed(mp_state.hg_labels[i], hbuf);
+                        mp_set_text_color_if_changed(mp_state.hg_labels[i],
+                            (hg == 0) ? lv_color_hex(0xFF453A) : lv_color_hex(0xFFD60A));
+                        mp_set_border_color_if_changed(mp_state.hg_badges[i],
+                            (hg == 0) ? lv_color_hex(0xFF453A) : lv_color_hex(0xFFD60A));
+                        mp_set_visible(mp_state.hg_badges[i], true);
+                        mp_align_if_changed(mp_state.hg_badges[i], LV_ALIGN_CENTER, bx + hg_ox, by + bottom_y);
+                        apply_object_rotation(mp_state.hg_badges[i], angle, -hg_ox, -bottom_y);
+                    } else {
+                        mp_set_visible(mp_state.hg_badges[i], false);
+                    }
                 }
             }
         }
@@ -1366,27 +1406,6 @@ void refresh_multiplayer_ui(void)
         /* Cartoony skull covering eliminated player's play area (Z-order fixed at build time) */
         if (mp_state.skull_overlays[i] != NULL) {
             mp_set_visible(mp_state.skull_overlays[i], player_eliminated[p]);
-        }
-
-        /* Blitz Mode Hourglass Counter at bottom of each player's play area */
-        if (mp_state.hg_badges[i] != NULL && mp_state.hg_labels[i] != NULL) {
-            if (chess_timer_mode == CHESS_TIMER_20M && !player_eliminated[p]) {
-                char hbuf[8];
-                int hg = blitz_hourglasses[p];
-                /* Centered neatly right below the Turn button */
-                lv_coord_t hg_y = is_crowded ? 58 : (layout->panel_count == 2 ? 84 : 74);
-                snprintf(hbuf, sizeof(hbuf), "%d", hg);
-                mp_set_text_if_changed(mp_state.hg_labels[i], hbuf);
-                mp_set_text_color_if_changed(mp_state.hg_labels[i],
-                    (hg == 0) ? lv_color_hex(0xFF453A) : lv_color_hex(0xFFD60A));
-                mp_set_border_color_if_changed(mp_state.hg_badges[i],
-                    (hg == 0) ? lv_color_hex(0xFF453A) : lv_color_hex(0xFFD60A));
-                mp_set_visible(mp_state.hg_badges[i], true);
-                mp_align_if_changed(mp_state.hg_badges[i], LV_ALIGN_CENTER, bx, by + hg_y);
-                apply_object_rotation(mp_state.hg_badges[i], angle, 0, -hg_y);
-            } else {
-                mp_set_visible(mp_state.hg_badges[i], false);
-            }
         }
 
         /* Per-player Initiative badge pill (above life total; Monarch is now below player name) */

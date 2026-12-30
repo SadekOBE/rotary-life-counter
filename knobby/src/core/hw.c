@@ -213,7 +213,6 @@ void hw_set_sleep_charge_mode(bool enable)
 {
     sleep_charge_active = enable;
     if (enable) {
-        wifi_set_enabled(false);
         knobby_haptics_sleep();
 #if !defined(SIMULATOR) && !defined(__EMSCRIPTEN__)
         knob_set_cpu_mhz(80);
